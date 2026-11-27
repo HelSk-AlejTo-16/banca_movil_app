@@ -1,0 +1,1268 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
+import '../../core/constants/app_colors.dart';
+import '../../core/constants/mexico_locations.dart';
+import '../../core/utils/curp_rfc_validator.dart';
+import '../../core/utils/formatters.dart';
+import '../../core/utils/input_security_validator.dart';
+import '../../core/widgets/glass_widgets.dart';
+import '../../core/widgets/occupation_selector.dart';
+import '../../core/widgets/searchable_catalog_field.dart';
+import '../../models/account_models.dart';
+import '../../providers/account_provider.dart';
+import '../../providers/auth_provider.dart';
+import '../../providers/payment_provider.dart';
+import '../../providers/theme_provider.dart';
+
+class ProfileScreen extends StatefulWidget {
+  const ProfileScreen({super.key});
+
+  @override
+  State<ProfileScreen> createState() => _ProfileScreenState();
+}
+
+class _ProfileScreenState extends State<ProfileScreen> {
+  bool _cargandoInicial = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      setState(() => _cargandoInicial = true);
+      await context.read<AuthProvider>().cargarPerfil();
+      if (mounted) setState(() => _cargandoInicial = false);
+    });
+  }
+
+  void _abrirModalEditarPerfil(ClientePerfil perfil) {
+    final formKey = GlobalKey<FormState>();
+    final nombreCtrl = TextEditingController(text: perfil.nombre);
+    final segundoNombreCtrl = TextEditingController(text: perfil.segundoNombre ?? '');
+    final apellidoPatCtrl = TextEditingController(text: perfil.apellidoPaterno);
+    final apellidoMatCtrl = TextEditingController(text: perfil.apellidoMaterno ?? '');
+    final nacionalidadCtrl = TextEditingController(text: perfil.nacionalidad);
+    final correoCtrl = TextEditingController(text: perfil.correo);
+    final telMovilCtrl = TextEditingController(text: perfil.telefonoMovil);
+    final telAltCtrl = TextEditingController(text: perfil.telefonoAlternativo ?? '');
+    final calleCtrl = TextEditingController(text: perfil.direccion?.calle ?? '');
+    final numExtCtrl = TextEditingController(text: perfil.direccion?.numeroExterior ?? '');
+    final numIntCtrl = TextEditingController(text: perfil.direccion?.numeroInterior ?? '');
+    final cpCtrl = TextEditingController(text: perfil.direccion?.codigoPostal ?? '');
+    final ocupacionCtrl = TextEditingController(text: perfil.informacionLaboral?.ocupacion ?? '');
+    final ingresoCtrl = TextEditingController(
+      text: perfil.informacionLaboral != null
+          ? perfil.informacionLaboral!.ingresoMensual.toStringAsFixed(2)
+          : '',
+    );
+
+    String paisSeleccionado = (perfil.direccion?.pais ?? '').trim();
+    if (paisSeleccionado.isEmpty) paisSeleccionado = "México";
+    var paisOptionActual = MexicoLocations.resolverPaisOption(paisSeleccionado);
+    paisSeleccionado = paisOptionActual.nombre;
+    String paisIso2 = paisOptionActual.iso2;
+
+    String estadoSeleccionado = (perfil.direccion?.estado ?? '').trim();
+    if (estadoSeleccionado.isEmpty && paisIso2 == 'MX') {
+      estadoSeleccionado = "Ciudad de México";
+    }
+    List<PaisApiOption> paisesApiModal = [];
+    List<String> nacionalidadesApiModal = MexicoLocations.nacionalidades;
+    List<String> estadosApiModal = [];
+
+    String municipioSeleccionado = (perfil.direccion?.municipio ?? '').trim();
+    String coloniaSeleccionada = (perfil.direccion?.colonia ?? '').trim();
+
+    List<String> municipiosApiModal = [];
+    List<String> coloniasApiModal = [];
+    bool buscandoCpModal = false;
+    bool cargandoPaisesModal = false;
+    bool cargandoNacionalidadesModal = false;
+    bool cargandoEstadosModal = false;
+    bool cargandoMunicipiosModal = false;
+    bool cargandoColoniasModal = false;
+    bool coloniasDeCpModal = false;
+    bool cargaInicialUbicacionHecha = false;
+    Timer? cpDebounceModal;
+
+    List<String> obtenerPaisesModal() {
+      final base = (paisesApiModal.isNotEmpty
+              ? paisesApiModal
+              : MexicoLocations.paisesPorDefecto)
+          .map((p) => p.nombre)
+          .toList();
+      if (paisSeleccionado.isNotEmpty && !base.contains(paisSeleccionado)) {
+        base.insert(0, paisSeleccionado);
+      }
+      return base;
+    }
+
+    List<String> obtenerEstadosModal(String estadoActual) {
+      final base = [...estadosApiModal];
+      if (estadoActual.isNotEmpty && !base.contains(estadoActual)) {
+        base.insert(0, estadoActual);
+      }
+      return base;
+    }
+
+    List<String> obtenerMunicipiosModal(String munActual) {
+      final base = [...municipiosApiModal];
+      if (munActual.isNotEmpty && !base.contains(munActual)) {
+        base.insert(0, munActual);
+      }
+      return base;
+    }
+
+    List<String> obtenerColoniasModal(String colActual) {
+      final base = [...coloniasApiModal];
+      if (colActual.isNotEmpty && !base.contains(colActual)) {
+        base.insert(0, colActual);
+      }
+      return base;
+    }
+
+    String estadoCivil = perfil.estadoCivil;
+    const estadosCiviles = ["Soltero", "Casado", "Divorciado", "Viudo", "Concubinato"];
+    if (!estadosCiviles.contains(estadoCivil)) {
+      estadoCivil = "Soltero";
+    }
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setModalState) {
+            final auth = ctx.watch<AuthProvider>();
+
+            Future<void> cargarColoniasMunicipioModal(
+              String estado,
+              String municipio, {
+              String? colPreferida,
+            }) async {
+              final paisActual = paisSeleccionado;
+              final isoActual = paisIso2;
+              setModalState(() {
+                cargandoColoniasModal = true;
+                coloniasDeCpModal = false;
+              });
+              final colonias =
+                  await MexicoLocations.consultarColoniasPorMunicipioApi(
+                estado,
+                municipio,
+                pais: paisActual,
+                iso2: isoActual,
+              );
+              if (!ctx.mounted ||
+                  paisSeleccionado != paisActual ||
+                  estadoSeleccionado != estado ||
+                  municipioSeleccionado != municipio) {
+                return;
+              }
+              setModalState(() {
+                cargandoColoniasModal = false;
+                coloniasApiModal = colonias;
+                if (colPreferida != null &&
+                    colPreferida.isNotEmpty &&
+                    colonias.contains(colPreferida)) {
+                  coloniaSeleccionada = colPreferida;
+                } else if (colonias.isNotEmpty &&
+                    !colonias.contains(coloniaSeleccionada)) {
+                  coloniaSeleccionada = colonias.first;
+                }
+              });
+            }
+
+            Future<void> cargarMunicipiosModal(
+              String estado, {
+              String? munPreferido,
+              String? colPreferida,
+              bool cargarColonias = true,
+            }) async {
+              final paisActual = paisSeleccionado;
+              final isoActual = paisIso2;
+              setModalState(() {
+                cargandoMunicipiosModal = true;
+                if (cargarColonias) {
+                  cargandoColoniasModal = true;
+                  coloniasDeCpModal = false;
+                }
+              });
+              final municipios =
+                  await MexicoLocations.consultarMunicipiosPorEstadoApi(
+                estado,
+                pais: paisActual,
+                iso2: isoActual,
+              );
+              if (!ctx.mounted ||
+                  paisSeleccionado != paisActual ||
+                  estadoSeleccionado != estado) {
+                return;
+              }
+
+              final mun = (munPreferido != null &&
+                      munPreferido.isNotEmpty &&
+                      municipios.contains(munPreferido))
+                  ? munPreferido
+                  : (municipios.isNotEmpty
+                      ? municipios.first
+                      : (munPreferido ?? ''));
+
+              setModalState(() {
+                cargandoMunicipiosModal = false;
+                municipiosApiModal = municipios;
+                municipioSeleccionado = mun;
+              });
+
+              if (cargarColonias && !coloniasDeCpModal) {
+                if (mun.isNotEmpty) {
+                  await cargarColoniasMunicipioModal(
+                    estado,
+                    mun,
+                    colPreferida: colPreferida,
+                  );
+                } else if (ctx.mounted) {
+                  setModalState(() => cargandoColoniasModal = false);
+                }
+              }
+            }
+
+            Future<void> cargarEstadosModal(
+              String pais, {
+              String? iso2,
+              String? estadoPreferido,
+              String? munPreferido,
+              String? colPreferida,
+            }) async {
+              final option = MexicoLocations.resolverPaisOption(pais, iso2: iso2);
+              setModalState(() => cargandoEstadosModal = true);
+              final estados = await MexicoLocations.consultarEstadosApi(
+                pais: option.nombre,
+                iso2: option.iso2,
+              );
+              if (!ctx.mounted || paisSeleccionado != pais) return;
+
+              final estElegido = (estadoPreferido != null &&
+                      estadoPreferido.isNotEmpty &&
+                      estados.contains(estadoPreferido))
+                  ? estadoPreferido
+                  : (estados.isNotEmpty
+                      ? estados.first
+                      : (estadoPreferido ?? ''));
+
+              setModalState(() {
+                cargandoEstadosModal = false;
+                estadosApiModal = estados;
+                estadoSeleccionado = estElegido;
+              });
+
+              if (estElegido.isNotEmpty) {
+                await cargarMunicipiosModal(
+                  estElegido,
+                  munPreferido: munPreferido,
+                  colPreferida: colPreferida,
+                );
+              } else {
+                setModalState(() {
+                  cargandoMunicipiosModal = false;
+                  cargandoColoniasModal = false;
+                });
+              }
+            }
+
+            Future<void> buscarCpEnModal(
+              String valor, {
+              bool conservarColonia = false,
+            }) async {
+              final cpLimpio = valor.trim();
+              final esMx = MexicoLocations.esPaisMexico(
+                paisSeleccionado,
+                iso2: paisIso2,
+              );
+              if ((esMx && cpLimpio.length != 5) ||
+                  (!esMx && cpLimpio.length < 3)) {
+                if (coloniasDeCpModal) {
+                  setModalState(() => coloniasDeCpModal = false);
+                  if (municipioSeleccionado.isNotEmpty) {
+                    await cargarColoniasMunicipioModal(
+                      estadoSeleccionado,
+                      municipioSeleccionado,
+                      colPreferida:
+                          conservarColonia ? coloniaSeleccionada : null,
+                    );
+                  }
+                }
+                return;
+              }
+
+              final paisActual = paisSeleccionado;
+              setModalState(() => buscandoCpModal = true);
+              final res = await MexicoLocations.consultarCodigoPostal(
+                cpLimpio,
+                pais: paisActual,
+                iso2: paisIso2,
+              );
+              if (!ctx.mounted ||
+                  cpCtrl.text.trim() != cpLimpio ||
+                  paisSeleccionado != paisActual) {
+                return;
+              }
+
+              setModalState(() {
+                buscandoCpModal = false;
+                if (res != null && res.colonias.isNotEmpty) {
+                  if (res.estado.isNotEmpty) {
+                    estadoSeleccionado = res.estado;
+                    if (!estadosApiModal.contains(estadoSeleccionado)) {
+                      estadosApiModal = [estadoSeleccionado, ...estadosApiModal];
+                    }
+                  }
+                  municipiosApiModal = res.municipios;
+                  if (!conservarColonia) {
+                    if (res.municipio != null && res.municipio!.isNotEmpty) {
+                      municipioSeleccionado = res.municipio!;
+                    } else if (res.municipios.isNotEmpty) {
+                      municipioSeleccionado = res.municipios.first;
+                    }
+                  } else if (municipioSeleccionado.isNotEmpty &&
+                      !municipiosApiModal.contains(municipioSeleccionado) &&
+                      res.municipios.isNotEmpty) {
+                    municipiosApiModal = [
+                      municipioSeleccionado,
+                      ...res.municipios,
+                    ];
+                  }
+                  coloniasApiModal = res.colonias;
+                  coloniasDeCpModal = true;
+                  if (!conservarColonia ||
+                      !coloniasApiModal.contains(coloniaSeleccionada)) {
+                    coloniaSeleccionada = res.colonias.first;
+                  }
+                } else {
+                  coloniasDeCpModal = false;
+                }
+              });
+            }
+
+            if (!cargaInicialUbicacionHecha) {
+              cargaInicialUbicacionHecha = true;
+              WidgetsBinding.instance.addPostFrameCallback((_) async {
+                if (!ctx.mounted) return;
+                setModalState(() {
+                  cargandoPaisesModal = true;
+                  cargandoNacionalidadesModal = true;
+                  cargandoEstadosModal = true;
+                });
+                final resultados = await Future.wait<dynamic>([
+                  MexicoLocations.consultarPaisesApi(),
+                  MexicoLocations.consultarNacionalidadesApi(),
+                ]);
+                if (!ctx.mounted) return;
+                final paises = resultados[0] as List<PaisApiOption>;
+                final nacionalidades = resultados[1] as List<String>;
+                final optActual =
+                    MexicoLocations.resolverPaisOption(paisSeleccionado);
+                setModalState(() {
+                  cargandoPaisesModal = false;
+                  cargandoNacionalidadesModal = false;
+                  paisesApiModal = paises;
+                  if (nacionalidades.isNotEmpty) {
+                    nacionalidadesApiModal = nacionalidades;
+                  }
+                  paisIso2 = optActual.iso2;
+                });
+
+                await cargarEstadosModal(
+                  paisSeleccionado,
+                  iso2: paisIso2,
+                  estadoPreferido: estadoSeleccionado,
+                  munPreferido: municipioSeleccionado,
+                  colPreferida: coloniaSeleccionada,
+                );
+                if (!ctx.mounted) return;
+                if (cpCtrl.text.trim().length >= 3) {
+                  await buscarCpEnModal(cpCtrl.text, conservarColonia: true);
+                }
+              });
+            }
+
+            return DraggableScrollableSheet(
+              expand: false,
+              initialChildSize: 0.88,
+              minChildSize: 0.5,
+              maxChildSize: 0.95,
+              builder: (_, scrollController) {
+                return GlassSheet(
+                  child: Padding(
+                    padding: EdgeInsets.only(
+                      left: 20,
+                      right: 20,
+                      top: 16,
+                      bottom: MediaQuery.of(ctx).viewInsets.bottom + 20,
+                    ),
+                    child: Form(
+                      key: formKey,
+                      child: ListView(
+                        controller: scrollController,
+                        children: [
+                          Center(
+                            child: Container(
+                              width: 40,
+                              height: 4,
+                              decoration: BoxDecoration(
+                                color: AppColors.borderOf(ctx),
+                                borderRadius: BorderRadius.circular(2),
+                              ),
+                            ),
+                          ),
+                        const SizedBox(height: 14),
+                        const Text(
+                          "Editar Información del Perfil",
+                          style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold),
+                          textAlign: TextAlign.center,
+                        ),
+                        const SizedBox(height: 18),
+                        TextFormField(
+                          controller: nombreCtrl,
+                          decoration: const InputDecoration(labelText: "Nombre *"),
+                          validator: (v) =>
+                              (v == null || v.trim().length < 2) ? "Mínimo 2 caracteres" : null,
+                        ),
+                        const SizedBox(height: 12),
+                        TextFormField(
+                          controller: segundoNombreCtrl,
+                          decoration: const InputDecoration(labelText: "Segundo Nombre"),
+                        ),
+                        const SizedBox(height: 12),
+                        TextFormField(
+                          controller: apellidoPatCtrl,
+                          decoration: const InputDecoration(labelText: "Apellido Paterno *"),
+                          validator: (v) =>
+                              (v == null || v.trim().length < 2) ? "Mínimo 2 caracteres" : null,
+                        ),
+                        const SizedBox(height: 12),
+                        TextFormField(
+                          controller: apellidoMatCtrl,
+                          decoration: const InputDecoration(labelText: "Apellido Materno"),
+                        ),
+                        const SizedBox(height: 12),
+                        DropdownButtonFormField<String>(
+                          initialValue: estadoCivil,
+                          decoration: const InputDecoration(labelText: "Estado Civil *"),
+                          items: estadosCiviles
+                              .map((e) => DropdownMenuItem(value: e, child: Text(e)))
+                              .toList(),
+                          onChanged: (v) {
+                            if (v != null) setModalState(() => estadoCivil = v);
+                          },
+                        ),
+                        const SizedBox(height: 12),
+                        SearchableCatalogField(
+                          key: ValueKey('prof_nac_${nacionalidadesApiModal.length}_${nacionalidadCtrl.text}'),
+                          value: nacionalidadCtrl.text.trim(),
+                          items: nacionalidadesApiModal,
+                          labelText: "Nacionalidad *",
+                          sheetTitle: "Selecciona tu nacionalidad",
+                          searchHint: "Buscar nacionalidad...",
+                          prefixIcon: Icons.flag_outlined,
+                          isLoading: cargandoNacionalidadesModal,
+                          validator: (v) =>
+                              (v == null || v.trim().isEmpty) ? "Obligatorio" : null,
+                          onSelected: (v) =>
+                              setModalState(() => nacionalidadCtrl.text = v),
+                        ),
+                        const SizedBox(height: 12),
+                        TextFormField(
+                          controller: correoCtrl,
+                          keyboardType: TextInputType.emailAddress,
+                          decoration: const InputDecoration(labelText: "Correo Electrónico *"),
+                          validator: (v) =>
+                              (v == null || !v.contains('@')) ? "Correo inválido" : null,
+                        ),
+                        const SizedBox(height: 12),
+                        TextFormField(
+                          controller: telMovilCtrl,
+                          keyboardType: TextInputType.phone,
+                          maxLength: 10,
+                          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                          decoration: const InputDecoration(
+                            labelText: "Teléfono Móvil *",
+                            counterText: "",
+                          ),
+                          validator: (v) =>
+                              (v == null || !RegExp(r'^\d{10}$').hasMatch(v.trim()))
+                                  ? "10 dígitos exactos"
+                                  : null,
+                        ),
+                        const SizedBox(height: 12),
+                        TextFormField(
+                          controller: telAltCtrl,
+                          keyboardType: TextInputType.phone,
+                          maxLength: 10,
+                          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                          decoration: const InputDecoration(
+                            labelText: "Teléfono Alternativo",
+                            counterText: "",
+                          ),
+                        ),
+                        const SizedBox(height: 18),
+                        const Text("Domicilio", style: TextStyle(fontWeight: FontWeight.bold)),
+                        const SizedBox(height: 10),
+                        SearchableCatalogField(
+                          key: ValueKey('prof_pais_${obtenerPaisesModal().length}_$paisSeleccionado'),
+                          value: paisSeleccionado,
+                          items: obtenerPaisesModal(),
+                          labelText: "País *",
+                          sheetTitle: "Selecciona un país",
+                          searchHint: "Buscar país...",
+                          prefixIcon: Icons.public_rounded,
+                          isLoading: cargandoPaisesModal,
+                          validator: (v) =>
+                              (v == null || v.trim().isEmpty) ? "Obligatorio" : null,
+                          onSelected: (v) {
+                            final opt = MexicoLocations.resolverPaisOption(v);
+                            cpDebounceModal?.cancel();
+                            setModalState(() {
+                              paisSeleccionado = opt.nombre;
+                              paisIso2 = opt.iso2;
+                              estadoSeleccionado = '';
+                              estadosApiModal = [];
+                              municipiosApiModal = [];
+                              coloniasApiModal = [];
+                              municipioSeleccionado = '';
+                              coloniaSeleccionada = '';
+                              coloniasDeCpModal = false;
+                              cpCtrl.clear();
+                            });
+                            cargarEstadosModal(opt.nombre, iso2: opt.iso2);
+                          },
+                        ),
+                        const SizedBox(height: 12),
+                        Builder(
+                          builder: (_) {
+                            final esMxModal = MexicoLocations.esPaisMexico(
+                              paisSeleccionado,
+                              iso2: paisIso2,
+                            );
+                            return Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                TextFormField(
+                                  key: ValueKey('prof_cp_$paisIso2'),
+                                  controller: cpCtrl,
+                                  keyboardType: esMxModal
+                                      ? TextInputType.number
+                                      : TextInputType.text,
+                                  textCapitalization: esMxModal
+                                      ? TextCapitalization.none
+                                      : TextCapitalization.characters,
+                                  inputFormatters:
+                                      InputSecurityValidator.codigoPostalFormatters(
+                                    esMexico: esMxModal,
+                                  ),
+                                  onChanged: (v) {
+                                    cpDebounceModal?.cancel();
+                                    cpDebounceModal = Timer(
+                                      Duration(milliseconds: esMxModal ? 250 : 600),
+                                      () => buscarCpEnModal(v),
+                                    );
+                                  },
+                                  decoration: InputDecoration(
+                                    labelText: "C.P. *",
+                                    suffixIcon: buscandoCpModal
+                                        ? const Padding(
+                                            padding: EdgeInsets.all(12),
+                                            child: SizedBox(
+                                              width: 18,
+                                              height: 18,
+                                              child: CircularProgressIndicator(strokeWidth: 2),
+                                            ),
+                                          )
+                                        : coloniasApiModal.isNotEmpty
+                                            ? const Icon(
+                                                Icons.check_circle_outline,
+                                                color: AppColors.success,
+                                              )
+                                            : null,
+                                  ),
+                                  validator: (v) =>
+                                      InputSecurityValidator.validarCodigoPostal(
+                                    v,
+                                    esMexico: esMxModal,
+                                  ),
+                                ),
+                                const SizedBox(height: 12),
+                                SearchableCatalogField(
+                                  key: ValueKey(
+                                    'prof_estado_${paisIso2}_${estadosApiModal.length}_$estadoSeleccionado',
+                                  ),
+                                  value: estadoSeleccionado,
+                                  items: obtenerEstadosModal(estadoSeleccionado),
+                                  labelText: esMxModal ? "Estado *" : "Estado / Provincia *",
+                                  sheetTitle: "Selecciona estado o provincia",
+                                  searchHint: "Buscar estado...",
+                                  prefixIcon: Icons.map_outlined,
+                                  isLoading: cargandoEstadosModal,
+                                  allowCustom: estadosApiModal.isEmpty,
+                                  validator: (v) =>
+                                      InputSecurityValidator.validarTextoSeguro(
+                                    v,
+                                    "El estado",
+                                    max: 100,
+                                  ),
+                                  onSelected: (v) {
+                                    setModalState(() {
+                                      estadoSeleccionado = v;
+                                      coloniasDeCpModal = false;
+                                      coloniasApiModal = [];
+                                      municipiosApiModal = [];
+                                      municipioSeleccionado = '';
+                                      coloniaSeleccionada = '';
+                                    });
+                                    cargarMunicipiosModal(v);
+                                  },
+                                ),
+                                const SizedBox(height: 12),
+                                SearchableCatalogField(
+                                  key: ValueKey(
+                                    'prof_municipio_${paisIso2}_${estadoSeleccionado}_${municipiosApiModal.length}_$municipioSeleccionado',
+                                  ),
+                                  value: municipioSeleccionado,
+                                  items: obtenerMunicipiosModal(municipioSeleccionado),
+                                  labelText: esMxModal
+                                      ? "Municipio / Alcaldía *"
+                                      : "Ciudad / Municipio *",
+                                  sheetTitle: "Selecciona ciudad o municipio",
+                                  searchHint: "Buscar ciudad o municipio...",
+                                  prefixIcon: Icons.account_balance_outlined,
+                                  isLoading: cargandoMunicipiosModal,
+                                  allowCustom: true,
+                                  helperText: cargandoMunicipiosModal
+                                      ? "Cargando ciudades de $estadoSeleccionado..."
+                                      : "${obtenerMunicipiosModal(municipioSeleccionado).length} ciudades disponibles",
+                                  validator: (v) =>
+                                      InputSecurityValidator.validarTextoSeguro(
+                                    v,
+                                    esMxModal ? "El municipio" : "La ciudad",
+                                    max: 100,
+                                  ),
+                                  onSelected: (v) {
+                                    setModalState(() {
+                                      municipioSeleccionado = v;
+                                      coloniasDeCpModal = false;
+                                      coloniasApiModal = [];
+                                      coloniaSeleccionada = '';
+                                    });
+                                    cargarColoniasMunicipioModal(estadoSeleccionado, v);
+                                  },
+                                ),
+                                const SizedBox(height: 12),
+                                SearchableCatalogField(
+                                  key: ValueKey(
+                                    'prof_colonia_${paisIso2}_${estadoSeleccionado}_${municipioSeleccionado}_${coloniasApiModal.length}_$coloniaSeleccionada',
+                                  ),
+                                  value: coloniaSeleccionada,
+                                  items: obtenerColoniasModal(coloniaSeleccionada),
+                                  labelText: esMxModal
+                                      ? "Colonia *"
+                                      : "Colonia / Barrio / Localidad *",
+                                  sheetTitle: "Selecciona o escribe tu barrio / colonia",
+                                  searchHint: "Buscar o escribir colonia/barrio...",
+                                  prefixIcon: Icons.location_on_outlined,
+                                  isLoading: cargandoColoniasModal,
+                                  allowCustom: true,
+                                  helperText: cargandoColoniasModal
+                                      ? "Cargando colonias desde la API..."
+                                      : coloniasDeCpModal
+                                          ? "${coloniasApiModal.length} localidades detectadas para el C.P. ${cpCtrl.text.trim()}"
+                                          : "${obtenerColoniasModal(coloniaSeleccionada).length} opciones disponibles",
+                                  validator: (v) =>
+                                      InputSecurityValidator.validarTextoSeguro(
+                                    v,
+                                    "La colonia",
+                                    max: 100,
+                                  ),
+                                  onSelected: (v) {
+                                    setModalState(() => coloniaSeleccionada = v);
+                                  },
+                                ),
+                              ],
+                            );
+                          },
+                        ),
+                        const SizedBox(height: 12),
+                        TextFormField(
+                          controller: calleCtrl,
+                          decoration: const InputDecoration(labelText: "Calle *"),
+                          validator: (v) =>
+                              (v == null || v.trim().isEmpty) ? "Obligatorio" : null,
+                        ),
+                        const SizedBox(height: 12),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: TextFormField(
+                                controller: numExtCtrl,
+                                decoration: const InputDecoration(labelText: "No. Exterior *"),
+                                validator: (v) =>
+                                    (v == null || v.trim().isEmpty) ? "Obligatorio" : null,
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: TextFormField(
+                                controller: numIntCtrl,
+                                decoration: const InputDecoration(labelText: "No. Interior"),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 18),
+                        const Text("Ocupación", style: TextStyle(fontWeight: FontWeight.bold)),
+                        const SizedBox(height: 10),
+                        OccupationSelectorField(
+                          controller: ocupacionCtrl,
+                          labelText: "Ocupación *",
+                        ),
+                        const SizedBox(height: 12),
+                        TextFormField(
+                          controller: ingresoCtrl,
+                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                          decoration: const InputDecoration(labelText: "Ingreso Mensual (MXN) *"),
+                          validator: (v) {
+                            final d = double.tryParse(v?.trim().replaceAll(',', '') ?? '');
+                            return (d == null || d <= 0) ? "Monto mayor a 0" : null;
+                          },
+                        ),
+                        const SizedBox(height: 22),
+                        ElevatedButton(
+                          onPressed: auth.isLoading
+                              ? null
+                              : () async {
+                                  if (!formKey.currentState!.validate()) return;
+                                  final payload = <String, dynamic>{
+                                    'nombre': nombreCtrl.text.trim(),
+                                    if (segundoNombreCtrl.text.trim().isNotEmpty)
+                                      'segundoNombre': segundoNombreCtrl.text.trim(),
+                                    'apellidoPaterno': apellidoPatCtrl.text.trim(),
+                                    if (apellidoMatCtrl.text.trim().isNotEmpty)
+                                      'apellidoMaterno': apellidoMatCtrl.text.trim(),
+                                    'fechaNacimiento': perfil.fechaNacimiento,
+                                    'sexo': perfil.sexo,
+                                    'estadoCivil': estadoCivil,
+                                    'nacionalidad': nacionalidadCtrl.text.trim(),
+                                    'correo': correoCtrl.text.trim().toLowerCase(),
+                                    'telefonoMovil': telMovilCtrl.text.trim(),
+                                    if (telAltCtrl.text.trim().isNotEmpty)
+                                      'telefonoAlternativo': telAltCtrl.text.trim(),
+                                    'direccion': {
+                                      'calle': calleCtrl.text.trim(),
+                                      'numeroExterior': numExtCtrl.text.trim(),
+                                      if (numIntCtrl.text.trim().isNotEmpty)
+                                        'numeroInterior': numIntCtrl.text.trim(),
+                                      'colonia': coloniaSeleccionada,
+                                      'municipio': municipioSeleccionado,
+                                      'estado': estadoSeleccionado,
+                                      'codigoPostal': cpCtrl.text.trim(),
+                                      'pais': paisSeleccionado,
+                                    },
+                                    'informacionLaboral': {
+                                      'ingresoMensual': double.parse(ingresoCtrl.text.trim().replaceAll(',', '')),
+                                      'ocupacion': ocupacionCtrl.text.trim(),
+                                    },
+                                  };
+
+                                  final ok = await context.read<AuthProvider>().actualizarPerfil(payload);
+                                  if (!ctx.mounted) return;
+                                  Navigator.of(ctx).pop();
+                                  if (!mounted) return;
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      backgroundColor: ok ? AppColors.success : AppColors.danger,
+                                      content: Text(
+                                        ok
+                                            ? "Perfil actualizado correctamente."
+                                            : (context.read<AuthProvider>().errorMessage ??
+                                                "No se pudo actualizar el perfil."),
+                                      ),
+                                    ),
+                                  );
+                                },
+                          child: auth.isLoading
+                              ? const SizedBox(
+                                  width: 20,
+                                  height: 20,
+                                  child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                                )
+                              : const Text("Guardar Cambios"),
+                        ),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              },
+            );
+          },
+        );
+      },
+    );
+  }
+
+  void _abrirModalCambiarPassword() {
+    final formKey = GlobalKey<FormState>();
+    final actualCtrl = TextEditingController();
+    final nuevaCtrl = TextEditingController();
+    final confirmarCtrl = TextEditingController();
+    bool obsActual = true;
+    bool obsNueva = true;
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setModalState) {
+            final auth = ctx.watch<AuthProvider>();
+            return GlassSheet(
+              child: Padding(
+                padding: EdgeInsets.only(
+                  left: 24,
+                  right: 24,
+                  top: 20,
+                  bottom: MediaQuery.of(ctx).viewInsets.bottom + 24,
+                ),
+                child: Form(
+                  key: formKey,
+                  child: SingleChildScrollView(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const Text(
+                          "Cambiar Contraseña Bancaria",
+                          style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold),
+                          textAlign: TextAlign.center,
+                        ),
+                        const SizedBox(height: 18),
+                        TextFormField(
+                          controller: actualCtrl,
+                          obscureText: obsActual,
+                          decoration: InputDecoration(
+                            labelText: "Contraseña Actual *",
+                            prefixIcon: const Icon(Icons.lock_outline),
+                            suffixIcon: IconButton(
+                              icon: Icon(obsActual ? Icons.visibility_off : Icons.visibility),
+                              onPressed: () => setModalState(() => obsActual = !obsActual),
+                            ),
+                          ),
+                          validator: (v) => (v == null || v.isEmpty) ? "Obligatorio" : null,
+                        ),
+                        const SizedBox(height: 12),
+                        TextFormField(
+                          controller: nuevaCtrl,
+                          obscureText: obsNueva,
+                          maxLength: 12,
+                          onChanged: (_) => setModalState(() {}),
+                          decoration: InputDecoration(
+                            labelText: "Nueva Contraseña * (8 a 12 caracteres)",
+                            counterText: "",
+                            prefixIcon: const Icon(Icons.vpn_key_outlined),
+                            suffixIcon: IconButton(
+                              icon: Icon(obsNueva ? Icons.visibility_off : Icons.visibility),
+                              onPressed: () => setModalState(() => obsNueva = !obsNueva),
+                            ),
+                          ),
+                          validator: (v) {
+                            if (v == null || v.isEmpty) return "Obligatorio";
+                            final falt = CurpRfcValidator.obtenerRequisitosPasswordFaltantes(v);
+                            if (falt.isNotEmpty) return "Falta: ${falt.join(', ')}";
+                            return null;
+                          },
+                        ),
+                        const SizedBox(height: 12),
+                        TextFormField(
+                          controller: confirmarCtrl,
+                          obscureText: true,
+                          maxLength: 12,
+                          decoration: const InputDecoration(
+                            labelText: "Confirmar Nueva Contraseña *",
+                            counterText: "",
+                            prefixIcon: Icon(Icons.lock_reset_rounded),
+                          ),
+                          validator: (v) =>
+                              v != nuevaCtrl.text ? "Las contraseñas no coinciden" : null,
+                        ),
+                        const SizedBox(height: 20),
+                        ElevatedButton(
+                          onPressed: auth.isLoading
+                              ? null
+                              : () async {
+                                  if (!formKey.currentState!.validate()) return;
+                                  final ok = await context.read<AuthProvider>().cambiarPassword(
+                                        actualCtrl.text,
+                                        nuevaCtrl.text,
+                                      );
+                                  if (!ctx.mounted) return;
+                                  Navigator.of(ctx).pop();
+                                  if (!mounted) return;
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      backgroundColor: ok ? AppColors.success : AppColors.danger,
+                                      content: Text(
+                                        ok
+                                            ? "Contraseña actualizada correctamente."
+                                            : (context.read<AuthProvider>().errorMessage ??
+                                                "Error al cambiar la contraseña."),
+                                      ),
+                                    ),
+                                  );
+                                },
+                          child: auth.isLoading
+                              ? const SizedBox(
+                                  width: 20,
+                                  height: 20,
+                                  child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                                )
+                              : const Text("Actualizar Contraseña"),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  void _confirmarDesactivarCuenta() {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Row(
+          children: [
+            Icon(Icons.warning_amber_rounded, color: AppColors.danger),
+            SizedBox(width: 10),
+            Expanded(child: Text("Desactivar Cuenta Bancaria")),
+          ],
+        ),
+        content: const Text(
+          "Esta acción desactivará tu cuenta bancaria y cerrará tu sesión actual. ¿Deseas continuar?",
+          style: TextStyle(fontSize: 14, height: 1.4),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text("Cancelar"),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: AppColors.danger),
+            onPressed: () async {
+              Navigator.of(ctx).pop();
+              final ok = await context.read<AuthProvider>().desactivarCuenta();
+              if (!mounted) return;
+              if (ok) {
+                context.read<AccountProvider>().limpiar();
+                context.read<PaymentProvider>().limpiar();
+                Navigator.of(context).pushNamedAndRemoveUntil('/login', (route) => false);
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text("Cuenta desactivada correctamente.")),
+                );
+              } else {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    backgroundColor: AppColors.danger,
+                    content: Text(
+                      context.read<AuthProvider>().errorMessage ??
+                          "No se pudo desactivar la cuenta.",
+                    ),
+                  ),
+                );
+              }
+            },
+            child: const Text("Desactivar"),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final auth = context.watch<AuthProvider>();
+    final themeProvider = context.watch<ThemeProvider>();
+    final perfil = auth.perfil;
+    final accent = AppColors.accentOf(context);
+    final textPrimary = AppColors.textPrimaryOf(context);
+    final textSecondary = AppColors.textSecondaryOf(context);
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text("Mi Perfil y Seguridad"),
+        actions: const [ThemeToggleButton()],
+      ),
+      body: _cargandoInicial && perfil == null
+          ? const Center(child: CircularProgressIndicator())
+          : perfil == null
+              ? Center(
+                  child: GlassCard(
+                    margin: const EdgeInsets.all(24),
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.person_off_outlined, size: 48, color: AppColors.textMutedOf(context)),
+                        const SizedBox(height: 12),
+                        Text(
+                          "No fue posible cargar la información del perfil.",
+                          style: TextStyle(color: textPrimary),
+                          textAlign: TextAlign.center,
+                        ),
+                        const SizedBox(height: 14),
+                        ElevatedButton(
+                          onPressed: () => auth.cargarPerfil(),
+                          child: const Text("Reintentar"),
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              : SingleChildScrollView(
+                  padding: const EdgeInsets.all(20),
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 720),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          // Tarjeta de Identidad Bancaria
+                          GlassCard(
+                            borderRadius: 22,
+                            padding: const EdgeInsets.all(20),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    CircleAvatar(
+                                      radius: 26,
+                                      backgroundColor: accent.withValues(alpha: 0.14),
+                                      child: Icon(Icons.person_rounded, color: accent, size: 28),
+                                    ),
+                                    const SizedBox(width: 14),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            perfil.nombreCompleto,
+                                            style: TextStyle(
+                                              fontSize: 17,
+                                              fontWeight: FontWeight.bold,
+                                              color: textPrimary,
+                                            ),
+                                          ),
+                                          Text(
+                                            perfil.correo,
+                                            style: TextStyle(fontSize: 13, color: textSecondary),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const Divider(height: 24),
+                                Text(
+                                  "Identidad Bancaria",
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 15,
+                                    color: textPrimary,
+                                  ),
+                                ),
+                                const SizedBox(height: 10),
+                                _PerfilFila(etiqueta: "CURP", valor: perfil.curp),
+                                _PerfilFila(etiqueta: "RFC", valor: perfil.rfc),
+                                _PerfilFila(etiqueta: "Fecha de nacimiento", valor: perfil.fechaNacimiento),
+                                _PerfilFila(
+                                  etiqueta: "Sexo",
+                                  valor: perfil.sexo == 'M'
+                                      ? 'Masculino'
+                                      : (perfil.sexo == 'F' ? 'Femenino' : 'Otro'),
+                                ),
+                                _PerfilFila(etiqueta: "Estado civil", valor: perfil.estadoCivil),
+                                _PerfilFila(etiqueta: "Nacionalidad", valor: perfil.nacionalidad),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+
+                          // Tarjeta de Contacto, Domicilio e Información Laboral
+                          GlassCard(
+                            borderRadius: 22,
+                            padding: const EdgeInsets.all(20),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        "Contacto, Domicilio y Ocupación",
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 15,
+                                          color: textPrimary,
+                                        ),
+                                      ),
+                                    ),
+                                    TextButton.icon(
+                                      onPressed: () => _abrirModalEditarPerfil(perfil),
+                                      icon: const Icon(Icons.edit_outlined, size: 18),
+                                      label: const Text("Editar Información"),
+                                    ),
+                                  ],
+                                ),
+                                const Divider(height: 18),
+                                _PerfilFila(etiqueta: "Teléfono móvil", valor: perfil.telefonoMovil),
+                                if (perfil.telefonoAlternativo != null &&
+                                    perfil.telefonoAlternativo!.isNotEmpty)
+                                  _PerfilFila(
+                                    etiqueta: "Teléfono alternativo",
+                                    valor: perfil.telefonoAlternativo!,
+                                  ),
+                                if (perfil.direccion != null)
+                                  _PerfilFila(
+                                    etiqueta: "Dirección",
+                                    valor:
+                                        "${perfil.direccion!.calle} #${perfil.direccion!.numeroExterior}"
+                                        "${perfil.direccion!.numeroInterior != null && perfil.direccion!.numeroInterior!.isNotEmpty ? ' Int. ${perfil.direccion!.numeroInterior}' : ''}, "
+                                        "${perfil.direccion!.colonia}, ${perfil.direccion!.municipio}, "
+                                        "${perfil.direccion!.estado}, C.P. ${perfil.direccion!.codigoPostal}, ${perfil.direccion!.pais}",
+                                  ),
+                                if (perfil.informacionLaboral != null) ...[
+                                  _PerfilFila(
+                                    etiqueta: "Ocupación",
+                                    valor: perfil.informacionLaboral!.ocupacion,
+                                  ),
+                                  _PerfilFila(
+                                    etiqueta: "Ingreso mensual",
+                                    valor: Formatters.formatearMoneda(
+                                      perfil.informacionLaboral!.ingresoMensual,
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+
+                          // Tarjeta de Apariencia y Seguridad
+                          GlassCard(
+                            borderRadius: 22,
+                            padding: const EdgeInsets.all(20),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Text(
+                                  "Apariencia y Seguridad",
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 15,
+                                    color: textPrimary,
+                                  ),
+                                ),
+                                const SizedBox(height: 8),
+                                SwitchListTile(
+                                  contentPadding: EdgeInsets.zero,
+                                  secondary: Icon(
+                                    themeProvider.isDarkMode
+                                        ? Icons.dark_mode_rounded
+                                        : Icons.light_mode_rounded,
+                                    color: accent,
+                                  ),
+                                  title: Text(
+                                    "Modo Oscuro",
+                                    style: TextStyle(fontWeight: FontWeight.w600, color: textPrimary),
+                                  ),
+                                  subtitle: Text(
+                                    themeProvider.isDarkMode
+                                        ? "Cristal oscuro activado"
+                                        : "Cristal claro activado",
+                                    style: TextStyle(fontSize: 12, color: textSecondary),
+                                  ),
+                                  value: themeProvider.isDarkMode,
+                                  onChanged: (val) => themeProvider.setDarkMode(val),
+                                ),
+                                const Divider(height: 18),
+                                OutlinedButton.icon(
+                                  onPressed: _abrirModalCambiarPassword,
+                                  icon: const Icon(Icons.lock_reset_rounded),
+                                  label: const Text("Cambiar Contraseña"),
+                                ),
+                                const SizedBox(height: 10),
+                                OutlinedButton.icon(
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: AppColors.danger,
+                                    side: const BorderSide(color: AppColors.danger),
+                                  ),
+                                  onPressed: _confirmarDesactivarCuenta,
+                                  icon: const Icon(Icons.no_accounts_rounded),
+                                  label: const Text("Desactivar Cuenta Bancaria"),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+    );
+  }
+}
+
+class _PerfilFila extends StatelessWidget {
+  final String etiqueta;
+  final String valor;
+
+  const _PerfilFila({required this.etiqueta, required this.valor});
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 5),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 140,
+            child: Text(
+              etiqueta,
+              style: TextStyle(fontSize: 12, color: AppColors.textSecondaryOf(context)),
+            ),
+          ),
+          Expanded(
+            child: Text(
+              valor,
+              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

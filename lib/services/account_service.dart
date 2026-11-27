@@ -19,19 +19,28 @@ class AccountService {
 
       final genResponse = GenericResponse.fromJson(response.data, (datos) {
         List<dynamic> elementos = [];
-        if (datos is Map && datos['elementos'] != null) {
-          elementos = datos['elementos'];
+        if (datos is Map) {
+          final raw = datos['contenido'] ?? datos['elementos'];
+          if (raw is List) {
+            elementos = raw;
+          }
         } else if (datos is List) {
           elementos = datos;
         }
-        return elementos.map((c) => CuentaBancaria.fromJson(c)).toList();
+        return elementos
+            .whereType<Map>()
+            .map((c) => CuentaBancaria.fromJson(Map<String, dynamic>.from(c)))
+            .toList();
       });
 
       return genResponse;
     } on DioException catch (e) {
       return GenericResponse(
         codigo: e.response?.statusCode ?? 500,
-        mensaje: e.response?.data?['mensaje']?.toString() ?? "Error al obtener cuentas: ${e.message}",
+        mensaje: ApiClient.mensajeAmigable(
+          e,
+          accion: "consultar tus cuentas bancarias",
+        ),
       );
     }
   }
@@ -52,7 +61,49 @@ class AccountService {
     } on DioException catch (e) {
       return GenericResponse(
         codigo: e.response?.statusCode ?? 500,
-        mensaje: e.response?.data?['mensaje']?.toString() ?? "Error al consultar saldo: ${e.message}",
+        mensaje: ApiClient.mensajeAmigable(
+          e,
+          accion: "consultar tu saldo disponible",
+        ),
+      );
+    }
+  }
+
+  Future<GenericResponse<double>> depositar({
+    required String numeroCuenta,
+    required double monto,
+    String? concepto,
+    String? claveIdempotencia,
+  }) async {
+    try {
+      final response = await _dio.post(
+        ApiConstants.cuentaDepositar,
+        data: {
+          'numeroCuenta': numeroCuenta,
+          'monto': monto,
+          if (concepto != null && concepto.trim().isNotEmpty) 'concepto': concepto.trim(),
+        },
+        options: (claveIdempotencia != null && claveIdempotencia.trim().isNotEmpty)
+            ? Options(headers: {'Idempotency-Key': claveIdempotencia.trim()})
+            : null,
+      );
+
+      return GenericResponse.fromJson(response.data, (datos) {
+        if (datos is Map && datos['saldo'] != null) {
+          return (datos['saldo'] is num)
+              ? (datos['saldo'] as num).toDouble()
+              : double.tryParse(datos['saldo'].toString()) ?? 0.0;
+        }
+        return 0.0;
+      });
+    } on DioException catch (e) {
+      return GenericResponse(
+        codigo: e.response?.statusCode ?? 500,
+        mensaje: ApiClient.mensajeAmigable(
+          e,
+          accion: "procesar tu depósito",
+        ),
+        esErrorDeRed: ApiClient.esFalloDeRedOTimeout(e),
       );
     }
   }

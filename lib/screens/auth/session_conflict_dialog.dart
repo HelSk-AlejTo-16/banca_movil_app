@@ -40,18 +40,19 @@ class SessionConflictDialog extends StatelessWidget {
         children: [
           Text(
             "Actualmente tienes una sesión iniciada en la plataforma $plataformaPrevia.",
-            style: const TextStyle(fontSize: 14, color: AppColors.textPrimary, height: 1.4),
+            style: TextStyle(fontSize: 14, color: AppColors.textPrimaryOf(context), height: 1.4),
           ),
           const SizedBox(height: 12),
           Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: AppColors.surfaceVariant,
-              borderRadius: BorderRadius.circular(10),
+              color: AppColors.surfaceVariantOf(context),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: AppColors.borderOf(context)),
             ),
-            child: const Text(
+            child: Text(
               "Por políticas de seguridad bancaria, solo puedes mantener una sesión abierta a la vez. Si continúas, la sesión anterior será finalizada inmediatamente.",
-              style: TextStyle(fontSize: 12, color: AppColors.textSecondary, height: 1.3),
+              style: TextStyle(fontSize: 12, color: AppColors.textSecondaryOf(context), height: 1.3),
             ),
           ),
         ],
@@ -59,7 +60,7 @@ class SessionConflictDialog extends StatelessWidget {
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text("Cancelar", style: TextStyle(color: AppColors.textSecondary)),
+          child: Text("Cancelar", style: TextStyle(color: AppColors.textSecondaryOf(context))),
         ),
         ElevatedButton(
           style: ElevatedButton.styleFrom(

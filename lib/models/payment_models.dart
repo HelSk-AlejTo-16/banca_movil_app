@@ -93,7 +93,7 @@ class PagoResponse {
   factory PagoResponse.fromJson(Map<String, dynamic> json) {
     return PagoResponse(
       idPago: json['idPago']?.toString() ?? '',
-      numCuenta: json['numCuenta']?.toString() ?? '',
+      numCuenta: json['numeroCuenta']?.toString() ?? json['numCuenta']?.toString() ?? '',
       idServicio: json['idServicio']?.toString() ?? '',
       idProducto: json['idProducto']?.toString() ?? '',
       nombreServicio: json['nombreServicio']?.toString() ?? '',
@@ -108,7 +108,7 @@ class PagoResponse {
           ? ((json['saldoRestante'] is num) ? (json['saldoRestante'] as num).toDouble() : double.tryParse(json['saldoRestante'].toString()))
           : null,
       mensaje: json['mensaje']?.toString(),
-      creadoEn: json['creadoEn']?.toString(),
+      creadoEn: json['fecha']?.toString() ?? json['creadoEn']?.toString(),
     );
   }
 }

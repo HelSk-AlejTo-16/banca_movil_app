@@ -1,5 +1,6 @@
 import 'package:dio/dio.dart';
 import '../core/constants/api_constants.dart';
+import '../models/account_models.dart';
 import '../models/auth_models.dart';
 import '../models/generic_response.dart';
 import 'api_client.dart';
@@ -20,15 +21,18 @@ class AuthService {
         (datos) => LoginResponse.fromJson(datos),
       );
     } on DioException catch (e) {
-      if (e.response?.data != null) {
-        return GenericResponse.fromJson(
-          e.response!.data,
-          (datos) => LoginResponse.fromJson(datos),
-        );
-      }
+      final data = e.response?.data;
       return GenericResponse(
-        codigo: 500,
-        mensaje: "Error de conexión con el servidor bancario: ${e.message}",
+        codigo: (data is Map && data['codigo'] is int)
+            ? data['codigo']
+            : (e.response?.statusCode ?? 500),
+        mensaje: ApiClient.mensajeAmigable(e, accion: "iniciar sesión"),
+        datos: (data is Map && data['datos'] != null)
+            ? LoginResponse.fromJson(data['datos'])
+            : null,
+        errores: (data is Map && data['errores'] is Map)
+            ? Map<String, dynamic>.from(data['errores'])
+            : null,
       );
     }
   }
@@ -45,19 +49,24 @@ class AuthService {
         (datos) => LoginResponse.fromJson(datos),
       );
 
-      // Si el login fue exitoso, persistir el token
       if (genResponse.isSuccess && genResponse.datos?.token != null) {
         await StorageService.guardarToken(genResponse.datos!.token!);
       }
 
       return genResponse;
     } on DioException catch (e) {
-      if (e.response?.data != null) {
-        return GenericResponse.fromJson(e.response!.data, null);
-      }
+      final data = e.response?.data;
       return GenericResponse(
-        codigo: 500,
-        mensaje: "Error de verificación 2FA: ${e.message}",
+        codigo: (data is Map && data['codigo'] is int)
+            ? data['codigo']
+            : (e.response?.statusCode ?? 500),
+        mensaje: ApiClient.mensajeAmigable(
+          e,
+          accion: "verificar tu código de seguridad",
+        ),
+        errores: (data is Map && data['errores'] is Map)
+            ? Map<String, dynamic>.from(data['errores'])
+            : null,
       );
     }
   }
@@ -74,12 +83,15 @@ class AuthService {
         (datos) => LoginResponse.fromJson(datos),
       );
     } on DioException catch (e) {
-      if (e.response?.data != null) {
-        return GenericResponse.fromJson(e.response!.data, null);
-      }
+      final data = e.response?.data;
       return GenericResponse(
-        codigo: 500,
-        mensaje: "Error al reenviar código 2FA: ${e.message}",
+        codigo: (data is Map && data['codigo'] is int)
+            ? data['codigo']
+            : (e.response?.statusCode ?? 500),
+        mensaje: ApiClient.mensajeAmigable(
+          e,
+          accion: "reenviar el código de seguridad",
+        ),
       );
     }
   }
@@ -91,6 +103,191 @@ class AuthService {
       // Ignorar fallas de red al cerrar sesión
     } finally {
       await StorageService.limpiarSesion();
+    }
+  }
+
+  Future<GenericResponse<Map<String, dynamic>>> registrarCliente(Map<String, dynamic> requestData) async {
+    try {
+      final response = await _dio.post(
+        ApiConstants.clientes,
+        data: requestData,
+      );
+
+      return GenericResponse.fromJson(
+        response.data,
+        (datos) => datos is Map ? Map<String, dynamic>.from(datos) : <String, dynamic>{},
+      );
+    } on DioException catch (e) {
+      final data = e.response?.data;
+      return GenericResponse(
+        codigo: (data is Map && data['codigo'] is int)
+            ? data['codigo']
+            : (e.response?.statusCode ?? 500),
+        mensaje: ApiClient.mensajeAmigable(
+          e,
+          accion: "crear tu cuenta bancaria",
+        ),
+        errores: (data is Map && data['errores'] is Map)
+            ? Map<String, dynamic>.from(data['errores'])
+            : null,
+      );
+    }
+  }
+
+  Future<GenericResponse<ClientePerfil>> obtenerMiPerfil() async {
+    try {
+      final response = await _dio.get(ApiConstants.clienteMe);
+      return GenericResponse.fromJson(
+        response.data,
+        (datos) => ClientePerfil.fromJson(Map<String, dynamic>.from(datos as Map)),
+      );
+    } on DioException catch (e) {
+      return GenericResponse(
+        codigo: e.response?.statusCode ?? 500,
+        mensaje: ApiClient.mensajeAmigable(
+          e,
+          accion: "cargar la información de tu perfil",
+        ),
+      );
+    }
+  }
+
+  Future<GenericResponse<ClientePerfil>> actualizarMiPerfil(Map<String, dynamic> requestData) async {
+    try {
+      final response = await _dio.put(
+        ApiConstants.clienteMe,
+        data: requestData,
+      );
+      return GenericResponse.fromJson(
+        response.data,
+        (datos) => ClientePerfil.fromJson(Map<String, dynamic>.from(datos as Map)),
+      );
+    } on DioException catch (e) {
+      final data = e.response?.data;
+      return GenericResponse(
+        codigo: e.response?.statusCode ?? 500,
+        mensaje: ApiClient.mensajeAmigable(
+          e,
+          accion: "guardar los cambios de tu perfil",
+        ),
+        errores: (data is Map && data['errores'] is Map)
+            ? Map<String, dynamic>.from(data['errores'])
+            : null,
+      );
+    }
+  }
+
+  Future<GenericResponse<void>> actualizarPassword({
+    required String passwordActual,
+    required String passwordNueva,
+  }) async {
+    try {
+      final response = await _dio.put(
+        ApiConstants.usuarioPassword,
+        data: {
+          'passwordActual': passwordActual,
+          'passwordNueva': passwordNueva,
+        },
+      );
+      return GenericResponse.fromJson(response.data, (_) {});
+    } on DioException catch (e) {
+      return GenericResponse(
+        codigo: e.response?.statusCode ?? 500,
+        mensaje: ApiClient.mensajeAmigable(
+          e,
+          accion: "actualizar tu contraseña",
+        ),
+      );
+    }
+  }
+
+  Future<GenericResponse<void>> solicitarCodigoRecuperacion(String correo) async {
+    try {
+      final response = await _dio.post(
+        ApiConstants.solicitarCodigoPassword,
+        data: {'correo': correo.trim()},
+      );
+      return GenericResponse.fromJson(response.data, (_) {});
+    } on DioException catch (e) {
+      final data = e.response?.data;
+      return GenericResponse(
+        codigo: (data is Map && data['codigo'] is int)
+            ? data['codigo']
+            : (e.response?.statusCode ?? 500),
+        mensaje: ApiClient.mensajeAmigable(
+          e,
+          accion: "enviar el código de recuperación",
+        ),
+        errores: (data is Map && data['errores'] is Map)
+            ? Map<String, dynamic>.from(data['errores'])
+            : null,
+      );
+    }
+  }
+
+  Future<GenericResponse<void>> restablecerPasswordConCodigo({
+    required String correo,
+    required String codigoOtp,
+    required String passwordNueva,
+  }) async {
+    try {
+      final response = await _dio.post(
+        ApiConstants.restablecerPassword,
+        data: {
+          'correo': correo.trim(),
+          'codigoOtp': codigoOtp.trim(),
+          'passwordNueva': passwordNueva,
+        },
+      );
+      return GenericResponse.fromJson(response.data, (_) {});
+    } on DioException catch (e) {
+      final data = e.response?.data;
+      return GenericResponse(
+        codigo: (data is Map && data['codigo'] is int)
+            ? data['codigo']
+            : (e.response?.statusCode ?? 500),
+        mensaje: ApiClient.mensajeAmigable(
+          e,
+          accion: "restablecer tu contraseña",
+        ),
+        errores: (data is Map && data['errores'] is Map)
+            ? Map<String, dynamic>.from(data['errores'])
+            : null,
+      );
+    }
+  }
+
+  Future<GenericResponse<Map<String, dynamic>>> obtenerMiUsuario() async {
+    try {
+      final response = await _dio.get(ApiConstants.usuarioMe);
+      return GenericResponse.fromJson(
+        response.data,
+        (datos) => Map<String, dynamic>.from(datos as Map),
+      );
+    } on DioException catch (e) {
+      return GenericResponse(
+        codigo: e.response?.statusCode ?? 500,
+        mensaje: ApiClient.mensajeAmigable(
+          e,
+          accion: "consultar tu usuario",
+        ),
+      );
+    }
+  }
+
+  Future<GenericResponse<void>> desactivarMiCuenta() async {
+    try {
+      final response = await _dio.delete(ApiConstants.clienteMe);
+      await StorageService.limpiarSesion();
+      return GenericResponse.fromJson(response.data, (_) {});
+    } on DioException catch (e) {
+      return GenericResponse(
+        codigo: e.response?.statusCode ?? 500,
+        mensaje: ApiClient.mensajeAmigable(
+          e,
+          accion: "desactivar tu cuenta",
+        ),
+      );
     }
   }
 }

@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/utils/formatters.dart';
+import '../../core/widgets/glass_widgets.dart';
 import '../../models/payment_models.dart';
+import '../../models/product_model.dart';
 import '../../providers/payment_provider.dart';
 
 class ReceiptScreen extends StatelessWidget {
@@ -27,6 +29,7 @@ class ReceiptScreen extends StatelessWidget {
           title: const Text("Comprobante de Operación"),
           automaticallyImplyLeading: false,
           actions: [
+            const ThemeToggleButton(),
             IconButton(
               icon: const Icon(Icons.close_rounded),
               onPressed: () => Navigator.of(context).pushNamedAndRemoveUntil('/dashboard', (route) => false),
@@ -44,8 +47,8 @@ class ReceiptScreen extends StatelessWidget {
                   padding: const EdgeInsets.all(20),
                   decoration: BoxDecoration(
                     color: esExitoso
-                        ? AppColors.success.withValues(alpha: 0.14)
-                        : (esPendiente ? AppColors.warning.withValues(alpha: 0.14) : AppColors.danger.withValues(alpha: 0.14)),
+                        ? AppColors.success.withValues(alpha: 0.16)
+                        : (esPendiente ? AppColors.warning.withValues(alpha: 0.16) : AppColors.danger.withValues(alpha: 0.16)),
                     shape: BoxShape.circle,
                   ),
                   child: Icon(
@@ -64,13 +67,17 @@ class ReceiptScreen extends StatelessWidget {
                 esExitoso
                     ? "¡Operación Exitosa!"
                     : (esPendiente ? "Operación en Conciliación" : "Transacción Rechazada"),
-                style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
+                style: TextStyle(
+                  fontSize: 22,
+                  fontWeight: FontWeight.bold,
+                  color: AppColors.textPrimaryOf(context),
+                ),
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 6),
               Text(
                 comprobante.mensaje ?? (esExitoso ? "Tu pago ha sido confirmado por el proveedor." : "En proceso."),
-                style: const TextStyle(fontSize: 13, color: AppColors.textSecondary),
+                style: TextStyle(fontSize: 13, color: AppColors.textSecondaryOf(context)),
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 24),
@@ -82,25 +89,56 @@ class ReceiptScreen extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 34,
                     fontWeight: FontWeight.bold,
-                    color: esExitoso ? AppColors.primary : AppColors.textPrimary,
+                    color: esExitoso ? AppColors.highlightOf(context) : AppColors.textPrimaryOf(context),
                   ),
                 ),
               ),
               const SizedBox(height: 28),
 
-              // Tarjeta Ticket Detallada
-              Container(
+              // Tarjeta Ticket Detallada Glass
+              GlassCard(
+                borderRadius: 22,
                 padding: const EdgeInsets.all(20),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(18),
-                  border: Border.all(color: AppColors.border),
-                  boxShadow: [
-                    BoxShadow(color: Colors.black.withValues(alpha: 0.03), blurRadius: 10, offset: const Offset(0, 4)),
-                  ],
-                ),
                 child: Column(
                   children: [
+                    Row(
+                      children: [
+                        ServiceLogoAvatar(
+                          idServicio: int.tryParse(comprobante.idServicio) ?? 0,
+                          servicio: comprobante.nombreServicio,
+                          fallbackIcon: CatalogVisualHelper.iconoDe(2, comprobante.nombreServicio),
+                          colorCategoria: CatalogVisualHelper.colorDeCategoria(
+                            CatalogVisualHelper.clasificarCategoria(2, comprobante.nombreServicio),
+                          ),
+                          size: 44,
+                          borderRadius: 12,
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                comprobante.nombreServicio,
+                                style: TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 15,
+                                  color: AppColors.textPrimaryOf(context),
+                                ),
+                              ),
+                              Text(
+                                comprobante.nombreProducto,
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  color: AppColors.textSecondaryOf(context),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    const Divider(height: 22),
                     _ItemTicket(etiqueta: "Servicio / Compañía", valor: comprobante.nombreServicio),
                     const Divider(height: 20),
                     _ItemTicket(etiqueta: "Concepto", valor: comprobante.nombreProducto),
@@ -188,13 +226,17 @@ class _ItemTicket extends StatelessWidget {
       children: [
         Text(
           etiqueta,
-          style: const TextStyle(fontSize: 13, color: AppColors.textSecondary),
+          style: TextStyle(fontSize: 13, color: AppColors.textSecondaryOf(context)),
         ),
         const SizedBox(width: 12),
         Flexible(
           child: Text(
             valor,
-            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: AppColors.textPrimary),
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.bold,
+              color: AppColors.textPrimaryOf(context),
+            ),
             textAlign: TextAlign.end,
           ),
         ),

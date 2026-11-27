@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import '../core/constants/api_constants.dart';
+import '../models/account_models.dart';
 import '../models/auth_models.dart';
 import '../models/generic_response.dart';
 import '../services/auth_service.dart';
@@ -19,7 +21,9 @@ class AuthProvider extends ChangeNotifier {
   String? _plataformaPrevia;
 
   String? _correoUsuario;
-  String _plataformaActual = "MOVIL";
+  String _plataformaActual = ApiConstants.plataformaDetectada;
+  String _rolUsuario = 'ROLE_USER';
+  ClientePerfil? _perfil;
 
   bool get isLoading => _isLoading;
   bool get isAuthenticated => _isAuthenticated;
@@ -32,6 +36,9 @@ class AuthProvider extends ChangeNotifier {
   String? get plataformaPrevia => _plataformaPrevia;
   String? get correoUsuario => _correoUsuario;
   String get plataformaActual => _plataformaActual;
+  String get rolUsuario => _rolUsuario;
+  bool get esAdmin => _rolUsuario == 'ROLE_ADMIN';
+  ClientePerfil? get perfil => _perfil;
 
   void setPlataforma(String plataforma) {
     _plataformaActual = plataforma;
@@ -42,9 +49,14 @@ class AuthProvider extends ChangeNotifier {
   Future<void> checkSession() async {
     String? token = await StorageService.obtenerToken();
     _correoUsuario = await StorageService.obtenerCorreo();
-    _plataformaActual = await StorageService.obtenerPlataforma();
+    _rolUsuario = await StorageService.obtenerRol() ?? 'ROLE_USER';
+    _plataformaActual = ApiConstants.plataformaDetectada;
+    await StorageService.guardarPlataforma(_plataformaActual);
     _isAuthenticated = token != null && token.isNotEmpty;
     notifyListeners();
+    if (_isAuthenticated) {
+      await cargarRolUsuario();
+    }
   }
 
   Future<bool> iniciarSesion(String correo, String password, {String? plataforma}) async {
@@ -52,10 +64,9 @@ class AuthProvider extends ChangeNotifier {
     _errorMessage = null;
     notifyListeners();
 
-    if (plataforma != null) {
-      _plataformaActual = plataforma;
-      await StorageService.guardarPlataforma(plataforma);
-    }
+    final plataformaFinal = plataforma ?? ApiConstants.plataformaDetectada;
+    _plataformaActual = plataformaFinal;
+    await StorageService.guardarPlataforma(plataformaFinal);
 
     final request = LoginRequest(
       correo: correo.trim(),
@@ -74,7 +85,7 @@ class AuthProvider extends ChangeNotifier {
       if (loginData.requiere2fa) {
         _requiere2fa = true;
         _ticketTemporal2fa = loginData.token;
-        _codigoOtpHint = loginData.codigoOtpSimulado;
+        _codigoOtpHint = null;
         _sesionActivaPrevia = loginData.sesionActivaPrevia;
         _plataformaPrevia = loginData.plataformaPrevia;
         notifyListeners();
@@ -121,6 +132,7 @@ class AuthProvider extends ChangeNotifier {
       _codigoOtpHint = null;
       _sesionActivaPrevia = false;
       _plataformaPrevia = null;
+      await cargarRolUsuario();
       notifyListeners();
       return true;
     } else {
@@ -140,11 +152,152 @@ class AuthProvider extends ChangeNotifier {
 
     if (response.isSuccess && response.datos != null) {
       _ticketTemporal2fa = response.datos!.token;
-      _codigoOtpHint = response.datos!.codigoOtpSimulado;
+      _codigoOtpHint = null;
       notifyListeners();
       return true;
     }
     return false;
+  }
+
+  Future<void> cargarRolUsuario() async {
+    final response = await _authService.obtenerMiUsuario();
+    if (response.isSuccess && response.datos != null) {
+      final rolRaw = response.datos!['rol']?.toString().trim().toUpperCase();
+      if (rolRaw != null && rolRaw.isNotEmpty) {
+        _rolUsuario = rolRaw;
+        await StorageService.guardarRol(rolRaw);
+        notifyListeners();
+      }
+    }
+  }
+
+  Future<void> cargarPerfil() async {
+    final response = await _authService.obtenerMiPerfil();
+    if (response.isSuccess && response.datos != null) {
+      _perfil = response.datos;
+      notifyListeners();
+    }
+    await cargarRolUsuario();
+  }
+
+  Future<bool> actualizarPerfil(Map<String, dynamic> datos) async {
+    _isLoading = true;
+    _errorMessage = null;
+    notifyListeners();
+
+    final response = await _authService.actualizarMiPerfil(datos);
+    _isLoading = false;
+
+    if (response.isSuccess && response.datos != null) {
+      _perfil = response.datos;
+      _correoUsuario = _perfil!.correo;
+      await StorageService.guardarCorreo(_perfil!.correo);
+      notifyListeners();
+      return true;
+    } else {
+      _errorMessage = response.mensaje.isNotEmpty
+          ? response.mensaje
+          : "No fue posible actualizar el perfil.";
+      notifyListeners();
+      return false;
+    }
+  }
+
+  Future<bool> cambiarPassword(String passwordActual, String passwordNueva) async {
+    _isLoading = true;
+    _errorMessage = null;
+    notifyListeners();
+
+    final response = await _authService.actualizarPassword(
+      passwordActual: passwordActual,
+      passwordNueva: passwordNueva,
+    );
+    _isLoading = false;
+
+    if (response.isSuccess) {
+      notifyListeners();
+      return true;
+    } else {
+      _errorMessage = response.mensaje.isNotEmpty
+          ? response.mensaje
+          : "No fue posible cambiar la contraseña.";
+      notifyListeners();
+      return false;
+    }
+  }
+
+  Future<bool> solicitarCodigoRecuperacion(String correo) async {
+    _isLoading = true;
+    _errorMessage = null;
+    notifyListeners();
+
+    final response = await _authService.solicitarCodigoRecuperacion(correo);
+    _isLoading = false;
+
+    if (response.isSuccess) {
+      notifyListeners();
+      return true;
+    } else {
+      _errorMessage = response.mensaje.isNotEmpty
+          ? response.mensaje
+          : "No fue posible enviar el código de recuperación.";
+      notifyListeners();
+      return false;
+    }
+  }
+
+  Future<bool> restablecerPasswordConCodigo({
+    required String correo,
+    required String codigoOtp,
+    required String passwordNueva,
+  }) async {
+    _isLoading = true;
+    _errorMessage = null;
+    notifyListeners();
+
+    final response = await _authService.restablecerPasswordConCodigo(
+      correo: correo,
+      codigoOtp: codigoOtp,
+      passwordNueva: passwordNueva,
+    );
+    _isLoading = false;
+
+    if (response.isSuccess) {
+      notifyListeners();
+      return true;
+    } else {
+      _errorMessage = response.mensaje.isNotEmpty
+          ? response.mensaje
+          : "No fue posible restablecer la contraseña.";
+      notifyListeners();
+      return false;
+    }
+  }
+
+  Future<bool> desactivarCuenta() async {
+    _isLoading = true;
+    _errorMessage = null;
+    notifyListeners();
+
+    final response = await _authService.desactivarMiCuenta();
+    _isLoading = false;
+
+    if (response.isSuccess) {
+      _isAuthenticated = false;
+      _requiere2fa = false;
+      _ticketTemporal2fa = null;
+      _correoUsuario = null;
+      _rolUsuario = 'ROLE_USER';
+      _perfil = null;
+      notifyListeners();
+      return true;
+    } else {
+      _errorMessage = response.mensaje.isNotEmpty
+          ? response.mensaje
+          : "No fue posible desactivar la cuenta.";
+      notifyListeners();
+      return false;
+    }
   }
 
   Future<void> cerrarSesion() async {
@@ -156,7 +309,12 @@ class AuthProvider extends ChangeNotifier {
     _isAuthenticated = false;
     _requiere2fa = false;
     _ticketTemporal2fa = null;
+    _codigoOtpHint = null;
+    _sesionActivaPrevia = false;
+    _plataformaPrevia = null;
     _correoUsuario = null;
+    _rolUsuario = 'ROLE_USER';
+    _perfil = null;
     _isLoading = false;
     notifyListeners();
   }
@@ -164,7 +322,28 @@ class AuthProvider extends ChangeNotifier {
   void forzarExpulsion(String mensaje) {
     _isAuthenticated = false;
     _requiere2fa = false;
+    _ticketTemporal2fa = null;
+    _codigoOtpHint = null;
+    _sesionActivaPrevia = false;
+    _plataformaPrevia = null;
+    _rolUsuario = 'ROLE_USER';
+    _perfil = null;
     _errorMessage = mensaje;
     notifyListeners();
+  }
+
+  Future<GenericResponse<Map<String, dynamic>>> registrarCliente(Map<String, dynamic> datos) async {
+    _isLoading = true;
+    _errorMessage = null;
+    notifyListeners();
+
+    final response = await _authService.registrarCliente(datos);
+    _isLoading = false;
+
+    if (!response.isSuccess) {
+      _errorMessage = response.mensaje.isNotEmpty ? response.mensaje : "Error al registrar cliente.";
+    }
+    notifyListeners();
+    return response;
   }
 }

@@ -3,12 +3,14 @@ class GenericResponse<T> {
   final String mensaje;
   final T? datos;
   final Map<String, dynamic>? errores;
+  final bool esErrorDeRed;
 
   GenericResponse({
     required this.codigo,
     required this.mensaje,
     this.datos,
     this.errores,
+    this.esErrorDeRed = false,
   });
 
   bool get isSuccess => codigo == 0;
@@ -22,6 +24,7 @@ class GenericResponse<T> {
       mensaje: json['mensaje']?.toString() ?? '',
       datos: (json['datos'] != null && fromJsonT != null) ? fromJsonT(json['datos']) : json['datos'] as T?,
       errores: json['errores'] != null ? Map<String, dynamic>.from(json['errores']) : null,
+      esErrorDeRed: false,
     );
   }
 }
