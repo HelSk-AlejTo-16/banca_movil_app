@@ -19,12 +19,54 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Java 17
+      - name: Setup Java 21
         uses: actions/setup-java@v5
         with:
           distribution: 'temurin'
-          java-version: '17'
+          java-version: '21'
           cache: 'gradle'
+
+      - name: Configure Gradle Maven Central mirror
+        run: |
+          mkdir -p "$HOME/.gradle/init.d"
+          cat <<'EOF' > "$HOME/.gradle/init.d/maven-mirror.gradle"
+          import java.net.URI
+
+          def mirrorUrl = "https://maven-central.storage-download.googleapis.com/maven2/"
+
+          def rewriteIfMavenCentral = { repo ->
+              if (repo instanceof org.gradle.api.artifacts.repositories.MavenArtifactRepository) {
+                  def u = repo.url?.toString() ?: ""
+                  if (u.startsWith("https://repo.maven.apache.org/maven2") || u.startsWith("https://repo1.maven.org/maven2")) {
+                      repo.url = URI.create(mirrorUrl)
+                  }
+              }
+          }
+
+          gradle.settingsEvaluated { settings ->
+              def pmRepos = settings.pluginManagement.repositories
+              if (pmRepos.isEmpty()) {
+                  pmRepos.maven { url = URI.create(mirrorUrl) }
+                  pmRepos.gradlePluginPortal()
+              } else {
+                  pmRepos.all { rewriteIfMavenCentral(it) }
+                  def mirror = pmRepos.maven { url = URI.create(mirrorUrl) }
+                  pmRepos.remove(mirror)
+                  pmRepos.addFirst(mirror)
+              }
+
+              settings.dependencyResolutionManagement.repositories.all { rewriteIfMavenCentral(it) }
+          }
+
+          gradle.allprojects { project ->
+              project.buildscript.repositories.all { rewriteIfMavenCentral(it) }
+              def mirror = project.buildscript.repositories.maven { url = URI.create(mirrorUrl) }
+              project.buildscript.repositories.remove(mirror)
+              project.buildscript.repositories.addFirst(mirror)
+
+              project.repositories.all { rewriteIfMavenCentral(it) }
+          }
+          EOF
 
       - name: Setup Flutter (3.47.7)
         uses: subosito/flutter-action@v2
@@ -43,7 +85,12 @@ jobs:
         run: flutter test
 
       - name: Build Android APK (release)
-        run: flutter build apk --release
+        run: |
+          flutter build apk --release || {
+            echo "Primer intento falló; reintentando en 15s..."
+            sleep 15
+            flutter build apk --release
+          }
 
       - name: Prepare named APK artifact
         run: cp build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/banca-digital-release.apk
