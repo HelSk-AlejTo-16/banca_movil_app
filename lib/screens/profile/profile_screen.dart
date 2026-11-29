@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/constants/mexico_locations.dart';
 import '../../core/utils/curp_rfc_validator.dart';
@@ -12,8 +13,10 @@ import '../../core/widgets/glass_widgets.dart';
 import '../../core/widgets/occupation_selector.dart';
 import '../../core/widgets/searchable_catalog_field.dart';
 import '../../models/account_models.dart';
+import '../../models/auth_models.dart';
 import '../../providers/account_provider.dart';
 import '../../providers/auth_provider.dart';
+import '../../providers/notification_provider.dart';
 import '../../providers/payment_provider.dart';
 import '../../providers/theme_provider.dart';
 
@@ -946,6 +949,238 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
+  void _abrirModalReconfigurarTotp() {
+    final passwordCtrl = TextEditingController();
+    final codigoCtrl = TextEditingController();
+    final formKey = GlobalKey<FormState>();
+    TotpSetupData? setupData;
+    String? errorLocal;
+    bool cargandoLocal = false;
+
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          return AlertDialog(
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(20),
+            ),
+            title: const Row(
+              children: [
+                Icon(Icons.phonelink_lock_rounded, color: AppColors.accent),
+                SizedBox(width: 10),
+                Expanded(child: Text("App de Autenticación")),
+              ],
+            ),
+            content: SingleChildScrollView(
+              child: Form(
+                key: formKey,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (setupData == null) ...[
+                      Text(
+                        "Para generar una nueva clave para Google o Microsoft Authenticator, confirma primero tu contraseña actual.",
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: AppColors.textSecondaryOf(ctx),
+                          height: 1.4,
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      TextFormField(
+                        controller: passwordCtrl,
+                        obscureText: true,
+                        maxLength: 12,
+                        decoration: const InputDecoration(
+                          labelText: "Contraseña Actual *",
+                          counterText: "",
+                          prefixIcon: Icon(Icons.lock_outline_rounded),
+                          border: OutlineInputBorder(),
+                        ),
+                        validator: (v) => (v == null || v.isEmpty)
+                            ? "Ingresa tu contraseña actual"
+                            : null,
+                      ),
+                    ] else ...[
+                      Text(
+                        "Escanea este código QR en tu app autenticadora o copia la clave manual, e ingresa el código de 6 dígitos resultante:",
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          color: AppColors.textSecondaryOf(ctx),
+                          height: 1.35,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      Center(
+                        child: Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          child: QrImageView(
+                            data: setupData!.otpauthUri,
+                            version: QrVersions.auto,
+                            size: 165,
+                            backgroundColor: Colors.white,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: SelectableText(
+                              setupData!.secretoManual,
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: "Copiar clave",
+                            icon: const Icon(Icons.copy_rounded, size: 18),
+                            onPressed: () {
+                              Clipboard.setData(
+                                ClipboardData(
+                                  text: setupData!.secretoManual
+                                      .replaceAll(' ', ''),
+                                ),
+                              );
+                              ScaffoldMessenger.of(ctx).showSnackBar(
+                                const SnackBar(
+                                  content: Text("Clave copiada al portapapeles."),
+                                ),
+                              );
+                            },
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      TextFormField(
+                        controller: codigoCtrl,
+                        keyboardType: TextInputType.number,
+                        maxLength: 6,
+                        inputFormatters: [
+                          FilteringTextInputFormatter.digitsOnly,
+                        ],
+                        decoration: const InputDecoration(
+                          labelText: "Código de 6 dígitos *",
+                          counterText: "",
+                          prefixIcon: Icon(Icons.pin_outlined),
+                          border: OutlineInputBorder(),
+                        ),
+                        validator: (v) {
+                          if (v == null || v.trim().length != 6) {
+                            return "Ingresa los 6 dígitos de tu app";
+                          }
+                          return null;
+                        },
+                      ),
+                    ],
+                    if (errorLocal != null) ...[
+                      const SizedBox(height: 10),
+                      Text(
+                        errorLocal!,
+                        style: const TextStyle(
+                          color: AppColors.danger,
+                          fontSize: 12.5,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: cargandoLocal ? null : () => Navigator.of(ctx).pop(),
+                child: const Text("Cancelar"),
+              ),
+              ElevatedButton(
+                onPressed: cargandoLocal
+                    ? null
+                    : () async {
+                        if (!formKey.currentState!.validate()) return;
+                        final authProv = ctx.read<AuthProvider>();
+                        final notifProv = ctx.read<NotificationProvider>();
+                        setDialogState(() {
+                          cargandoLocal = true;
+                          errorLocal = null;
+                        });
+
+                        if (setupData == null) {
+                          final data = await authProv.iniciarReconfiguracionTotp(
+                            passwordCtrl.text,
+                          );
+                          if (!ctx.mounted) return;
+                          setDialogState(() {
+                            cargandoLocal = false;
+                            if (data != null) {
+                              setupData = data;
+                            } else {
+                              errorLocal = authProv.errorMessage ??
+                                  "No se pudo validar tu contraseña.";
+                            }
+                          });
+                        } else {
+                          final ok = await authProv.confirmarReconfiguracionTotp(
+                            codigoCtrl.text.trim(),
+                          );
+                          if (!ctx.mounted) return;
+                          if (ok) {
+                            await notifProv.agregarNotificacion(
+                              titulo: "App autenticadora actualizada",
+                              mensaje:
+                                  "Se vinculó correctamente una nueva app de autenticación TOTP a tu cuenta.",
+                              tipo: 'success',
+                            );
+                            if (!ctx.mounted) return;
+                            Navigator.of(ctx).pop();
+                            if (!mounted) return;
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                backgroundColor: AppColors.success,
+                                content: Text(
+                                  "App de autenticación vinculada correctamente.",
+                                ),
+                              ),
+                            );
+                          } else {
+                            setDialogState(() {
+                              cargandoLocal = false;
+                              errorLocal = authProv.errorMessage ??
+                                  "Código incorrecto o expirado.";
+                            });
+                          }
+                        }
+                      },
+                child: cargandoLocal
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : Text(
+                        setupData == null
+                            ? "Generar nuevo QR"
+                            : "Confirmar y Vincular",
+                      ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
   void _confirmarDesactivarCuenta() {
     showDialog(
       context: context,
@@ -1208,6 +1443,51 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                   onChanged: (val) => themeProvider.setDarkMode(val),
                                 ),
                                 const Divider(height: 18),
+                                Row(
+                                  children: [
+                                    Icon(Icons.phonelink_lock_rounded, color: accent, size: 22),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            "App de Autenticación (TOTP)",
+                                            style: TextStyle(
+                                              fontWeight: FontWeight.w600,
+                                              color: textPrimary,
+                                            ),
+                                          ),
+                                          Text(
+                                            auth.totpHabilitado
+                                                ? "Vinculada (Google/Microsoft Authenticator)"
+                                                : "Pendiente de vinculación",
+                                            style: TextStyle(fontSize: 12, color: textSecondary),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    Chip(
+                                      label: Text(
+                                        auth.totpHabilitado ? "Activa" : "Pendiente",
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.bold,
+                                          color: auth.totpHabilitado
+                                              ? AppColors.incomeColorOf(context)
+                                              : AppColors.warning,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 10),
+                                OutlinedButton.icon(
+                                  onPressed: _abrirModalReconfigurarTotp,
+                                  icon: const Icon(Icons.qr_code_2_rounded),
+                                  label: const Text("Reconfigurar App de Autenticación"),
+                                ),
+                                const SizedBox(height: 10),
                                 OutlinedButton.icon(
                                   onPressed: _abrirModalCambiarPassword,
                                   icon: const Icon(Icons.lock_reset_rounded),

@@ -19,10 +19,15 @@ class AuthProvider extends ChangeNotifier {
   String? _codigoOtpHint; // Para facilitar pruebas y evaluación
   bool _sesionActivaPrevia = false;
   String? _plataformaPrevia;
+  String _metodo2fa = 'TOTP';
+  bool _requiereConfigurarTotp = false;
+  String? _totpOtpAuthUri;
+  String? _totpSecretoManual;
 
   String? _correoUsuario;
   String _plataformaActual = ApiConstants.plataformaDetectada;
   String _rolUsuario = 'ROLE_USER';
+  bool _totpHabilitado = false;
   ClientePerfil? _perfil;
 
   bool get isLoading => _isLoading;
@@ -34,10 +39,15 @@ class AuthProvider extends ChangeNotifier {
   String? get codigoOtpHint => _codigoOtpHint;
   bool get sesionActivaPrevia => _sesionActivaPrevia;
   String? get plataformaPrevia => _plataformaPrevia;
+  String get metodo2fa => _metodo2fa;
+  bool get requiereConfigurarTotp => _requiereConfigurarTotp;
+  String? get totpOtpAuthUri => _totpOtpAuthUri;
+  String? get totpSecretoManual => _totpSecretoManual;
   String? get correoUsuario => _correoUsuario;
   String get plataformaActual => _plataformaActual;
   String get rolUsuario => _rolUsuario;
   bool get esAdmin => _rolUsuario == 'ROLE_ADMIN';
+  bool get totpHabilitado => _totpHabilitado;
   ClientePerfil? get perfil => _perfil;
 
   void setPlataforma(String plataforma) {
@@ -88,6 +98,10 @@ class AuthProvider extends ChangeNotifier {
         _codigoOtpHint = null;
         _sesionActivaPrevia = loginData.sesionActivaPrevia;
         _plataformaPrevia = loginData.plataformaPrevia;
+        _metodo2fa = loginData.metodo2fa;
+        _requiereConfigurarTotp = loginData.requiereConfigurarTotp;
+        _totpOtpAuthUri = loginData.totpOtpAuthUri;
+        _totpSecretoManual = loginData.totpSecretoManual;
         notifyListeners();
         return true;
       } else {
@@ -132,6 +146,11 @@ class AuthProvider extends ChangeNotifier {
       _codigoOtpHint = null;
       _sesionActivaPrevia = false;
       _plataformaPrevia = null;
+      _metodo2fa = 'TOTP';
+      _requiereConfigurarTotp = false;
+      _totpOtpAuthUri = null;
+      _totpSecretoManual = null;
+      _totpHabilitado = true;
       await cargarRolUsuario();
       notifyListeners();
       return true;
@@ -151,8 +170,13 @@ class AuthProvider extends ChangeNotifier {
     final response = await _authService.reenviar2fa(request);
 
     if (response.isSuccess && response.datos != null) {
-      _ticketTemporal2fa = response.datos!.token;
+      final datos = response.datos!;
+      _ticketTemporal2fa = datos.token;
       _codigoOtpHint = null;
+      _metodo2fa = datos.metodo2fa;
+      _requiereConfigurarTotp = datos.requiereConfigurarTotp;
+      _totpOtpAuthUri = datos.totpOtpAuthUri;
+      _totpSecretoManual = datos.totpSecretoManual;
       notifyListeners();
       return true;
     }
@@ -162,13 +186,58 @@ class AuthProvider extends ChangeNotifier {
   Future<void> cargarRolUsuario() async {
     final response = await _authService.obtenerMiUsuario();
     if (response.isSuccess && response.datos != null) {
-      final rolRaw = response.datos!['rol']?.toString().trim().toUpperCase();
+      final datos = response.datos!;
+      final rolRaw = datos['rol']?.toString().trim().toUpperCase();
       if (rolRaw != null && rolRaw.isNotEmpty) {
         _rolUsuario = rolRaw;
         await StorageService.guardarRol(rolRaw);
-        notifyListeners();
       }
+      if (datos.containsKey('totpHabilitado')) {
+        _totpHabilitado = datos['totpHabilitado'] == true;
+      }
+      notifyListeners();
     }
+  }
+
+  Future<TotpSetupData?> iniciarReconfiguracionTotp(String passwordActual) async {
+    _isLoading = true;
+    _errorMessage = null;
+    notifyListeners();
+
+    final response = await _authService.iniciarReconfiguracionTotp(passwordActual);
+    _isLoading = false;
+
+    if (response.isSuccess && response.datos != null) {
+      notifyListeners();
+      return response.datos;
+    }
+
+    _errorMessage = response.mensaje.isNotEmpty
+        ? response.mensaje
+        : "No fue posible iniciar la reconfiguración de la app autenticadora.";
+    notifyListeners();
+    return null;
+  }
+
+  Future<bool> confirmarReconfiguracionTotp(String codigoTotp) async {
+    _isLoading = true;
+    _errorMessage = null;
+    notifyListeners();
+
+    final response = await _authService.confirmarReconfiguracionTotp(codigoTotp);
+    _isLoading = false;
+
+    if (response.isSuccess) {
+      _totpHabilitado = true;
+      notifyListeners();
+      return true;
+    }
+
+    _errorMessage = response.mensaje.isNotEmpty
+        ? response.mensaje
+        : "Código inválido o expirado.";
+    notifyListeners();
+    return false;
   }
 
   Future<void> cargarPerfil() async {
@@ -288,6 +357,11 @@ class AuthProvider extends ChangeNotifier {
       _ticketTemporal2fa = null;
       _correoUsuario = null;
       _rolUsuario = 'ROLE_USER';
+      _totpHabilitado = false;
+      _metodo2fa = 'TOTP';
+      _requiereConfigurarTotp = false;
+      _totpOtpAuthUri = null;
+      _totpSecretoManual = null;
       _perfil = null;
       notifyListeners();
       return true;
@@ -312,8 +386,13 @@ class AuthProvider extends ChangeNotifier {
     _codigoOtpHint = null;
     _sesionActivaPrevia = false;
     _plataformaPrevia = null;
+    _metodo2fa = 'TOTP';
+    _requiereConfigurarTotp = false;
+    _totpOtpAuthUri = null;
+    _totpSecretoManual = null;
     _correoUsuario = null;
     _rolUsuario = 'ROLE_USER';
+    _totpHabilitado = false;
     _perfil = null;
     _isLoading = false;
     notifyListeners();
@@ -326,7 +405,12 @@ class AuthProvider extends ChangeNotifier {
     _codigoOtpHint = null;
     _sesionActivaPrevia = false;
     _plataformaPrevia = null;
+    _metodo2fa = 'TOTP';
+    _requiereConfigurarTotp = false;
+    _totpOtpAuthUri = null;
+    _totpSecretoManual = null;
     _rolUsuario = 'ROLE_USER';
+    _totpHabilitado = false;
     _perfil = null;
     _errorMessage = mensaje;
     notifyListeners();

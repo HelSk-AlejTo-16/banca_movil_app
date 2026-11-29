@@ -59,6 +59,8 @@ class ApiConstants {
   static const String clienteMe = "/clientes/me";
   static const String usuarioMe = "/usuarios/me";
   static const String usuarioPassword = "/usuarios/me/password";
+  static const String usuarioTotpIniciar = "/usuarios/me/totp/iniciar";
+  static const String usuarioTotpConfirmar = "/usuarios/me/totp/confirmar";
 
   // Endpoints Catálogos Dinámicos y Logos
   static const String catalogoOcupaciones = "/catalogos/ocupaciones";
@@ -92,5 +94,7 @@ class ApiConstants {
       "/admin/usuarios/$idCliente/desbloquear";
   static String adminUsuarioCerrarSesion(String idCliente) =>
       "/admin/usuarios/$idCliente/cerrar-sesion";
+  static String adminUsuarioReiniciarTotp(String idCliente) =>
+      "/admin/usuarios/$idCliente/reiniciar-totp";
   static const String adminCuentaAbonar = "/admin/cuentas/abonar";
 }

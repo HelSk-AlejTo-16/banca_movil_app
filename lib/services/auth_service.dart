@@ -201,6 +201,58 @@ class AuthService {
     }
   }
 
+  Future<GenericResponse<TotpSetupData>> iniciarReconfiguracionTotp(
+    String passwordActual,
+  ) async {
+    try {
+      final response = await _dio.post(
+        ApiConstants.usuarioTotpIniciar,
+        data: {'passwordActual': passwordActual},
+      );
+      return GenericResponse.fromJson(
+        response.data,
+        (datos) => TotpSetupData.fromJson(Map<String, dynamic>.from(datos as Map)),
+      );
+    } on DioException catch (e) {
+      final data = e.response?.data;
+      return GenericResponse(
+        codigo: (data is Map && data['codigo'] is int)
+            ? data['codigo'] as int
+            : (e.response?.statusCode ?? 500),
+        mensaje: ApiClient.mensajeAmigable(
+          e,
+          accion: "generar la clave de la app autenticadora",
+        ),
+      );
+    }
+  }
+
+  Future<GenericResponse<Map<String, dynamic>>> confirmarReconfiguracionTotp(
+    String codigoTotp,
+  ) async {
+    try {
+      final response = await _dio.post(
+        ApiConstants.usuarioTotpConfirmar,
+        data: {'codigoTotp': codigoTotp.trim()},
+      );
+      return GenericResponse.fromJson(
+        response.data,
+        (datos) => Map<String, dynamic>.from(datos as Map),
+      );
+    } on DioException catch (e) {
+      final data = e.response?.data;
+      return GenericResponse(
+        codigo: (data is Map && data['codigo'] is int)
+            ? data['codigo'] as int
+            : (e.response?.statusCode ?? 500),
+        mensaje: ApiClient.mensajeAmigable(
+          e,
+          accion: "confirmar el código de la app autenticadora",
+        ),
+      );
+    }
+  }
+
   Future<GenericResponse<void>> solicitarCodigoRecuperacion(String correo) async {
     try {
       final response = await _dio.post(

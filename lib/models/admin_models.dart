@@ -81,6 +81,7 @@ class AdminUsuarioItem {
   final String? telefonoMovil;
   final String? creadoEn;
   final List<AdminCuentaResumen> cuentas;
+  final bool totpHabilitado;
 
   const AdminUsuarioItem({
     required this.idCliente,
@@ -98,6 +99,7 @@ class AdminUsuarioItem {
     this.telefonoMovil,
     this.creadoEn,
     required this.cuentas,
+    this.totpHabilitado = false,
   });
 
   bool get esAdmin => rol == 'ROLE_ADMIN';
@@ -130,6 +132,7 @@ class AdminUsuarioItem {
       telefonoMovil: json['telefonoMovil']?.toString(),
       creadoEn: json['creadoEn']?.toString(),
       cuentas: cuentas,
+      totpHabilitado: json['totpHabilitado'] == true,
     );
   }
 }

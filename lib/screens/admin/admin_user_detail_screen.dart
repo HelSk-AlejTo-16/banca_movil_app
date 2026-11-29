@@ -188,6 +188,36 @@ class _AdminUserDetailScreenState extends State<AdminUserDetailScreen> {
     }
   }
 
+  Future<void> _reiniciarTotp(AdminUsuarioItem user) async {
+    final okConfirm = await _confirmarAccion(
+      "Reiniciar App Autenticadora",
+      "Se desvinculará la app de autenticación de ${user.nombreCompleto} y se cerrará su sesión activa para que configure un nuevo QR al iniciar sesión.",
+      destructiva: true,
+    );
+    if (!okConfirm || !mounted) return;
+
+    final admin = context.read<AdminProvider>();
+    final updated = await admin.reiniciarTotp(user.idCliente);
+    if (!mounted) return;
+
+    if (updated != null) {
+      setState(() => _usuarioActual = updated);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          backgroundColor: AppColors.success,
+          content: Text("App autenticadora reiniciada correctamente."),
+        ),
+      );
+    } else if (admin.errorMessage != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: AppColors.danger,
+          content: Text(admin.errorMessage!),
+        ),
+      );
+    }
+  }
+
   void _abrirDialogoAbono(AdminUsuarioItem user, AdminCuentaResumen cuenta) {
     final montoController = TextEditingController();
     final conceptoController = TextEditingController(text: "Abono administrativo");
@@ -399,6 +429,12 @@ class _AdminUserDetailScreenState extends State<AdminUserDetailScreen> {
                         label: "Sesión activa",
                         value: user.plataformaActiva ?? "Ninguna",
                       ),
+                      _InfoLine(
+                        label: "App autenticadora",
+                        value: user.totpHabilitado
+                            ? "Vinculada (TOTP)"
+                            : "Pendiente de vincular",
+                      ),
                     ],
                   ),
                 ),
@@ -492,6 +528,13 @@ class _AdminUserDetailScreenState extends State<AdminUserDetailScreen> {
                                 : () => _forzarCierreSesion(user),
                             icon: const Icon(Icons.logout_rounded),
                             label: const Text("Cerrar sesión activa"),
+                          ),
+                          OutlinedButton.icon(
+                            onPressed: admin.isActionLoading
+                                ? null
+                                : () => _reiniciarTotp(user),
+                            icon: const Icon(Icons.phonelink_erase_rounded),
+                            label: const Text("Reiniciar App Autenticadora"),
                           ),
                         ],
                       ),

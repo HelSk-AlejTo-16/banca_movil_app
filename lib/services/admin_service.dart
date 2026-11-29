@@ -142,6 +142,27 @@ class AdminService {
     }
   }
 
+  Future<GenericResponse<AdminUsuarioItem>> reiniciarTotp(
+    String idCliente,
+  ) async {
+    try {
+      final response = await _dio.post(
+        ApiConstants.adminUsuarioReiniciarTotp(idCliente),
+      );
+      return GenericResponse.fromJson(
+        response.data,
+        (datos) => AdminUsuarioItem.fromJson(
+          Map<String, dynamic>.from(datos as Map),
+        ),
+      );
+    } on DioException catch (e) {
+      return _errorResponse<AdminUsuarioItem>(
+        e,
+        "reiniciar la app autenticadora del usuario",
+      );
+    }
+  }
+
   Future<GenericResponse<Map<String, dynamic>>> abonarSaldo({
     required String numeroCuenta,
     required double monto,

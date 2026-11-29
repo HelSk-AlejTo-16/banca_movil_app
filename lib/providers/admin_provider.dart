@@ -183,6 +183,25 @@ class AdminProvider extends ChangeNotifier {
     return null;
   }
 
+  Future<AdminUsuarioItem?> reiniciarTotp(String idCliente) async {
+    _isActionLoading = true;
+    _errorMessage = null;
+    notifyListeners();
+
+    final resp = await _adminService.reiniciarTotp(idCliente);
+    _isActionLoading = false;
+
+    if (resp.isSuccess && resp.datos != null) {
+      _reemplazarUsuarioEnLista(resp.datos!);
+      notifyListeners();
+      return resp.datos;
+    }
+
+    _errorMessage = resp.mensaje;
+    notifyListeners();
+    return null;
+  }
+
   Future<bool> abonarSaldoACuenta({
     required String idCliente,
     required String numeroCuenta,

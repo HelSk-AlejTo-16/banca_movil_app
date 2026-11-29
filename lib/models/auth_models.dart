@@ -26,6 +26,10 @@ class LoginResponse {
   final String? plataformaPrevia;
   final String? mensajeSesion;
   final String? codigoOtpSimulado;
+  final String metodo2fa;
+  final bool requiereConfigurarTotp;
+  final String? totpOtpAuthUri;
+  final String? totpSecretoManual;
 
   LoginResponse({
     this.token,
@@ -37,6 +41,10 @@ class LoginResponse {
     this.plataformaPrevia,
     this.mensajeSesion,
     this.codigoOtpSimulado,
+    this.metodo2fa = 'TOTP',
+    this.requiereConfigurarTotp = false,
+    this.totpOtpAuthUri,
+    this.totpSecretoManual,
   });
 
   factory LoginResponse.fromJson(Map<String, dynamic> json) {
@@ -52,6 +60,36 @@ class LoginResponse {
       plataformaPrevia: json['plataformaPrevia']?.toString(),
       mensajeSesion: json['mensajeSesion']?.toString(),
       codigoOtpSimulado: json['codigoOtpSimulado']?.toString(),
+      metodo2fa: json['metodo2fa']?.toString() ?? 'TOTP',
+      requiereConfigurarTotp: json['requiereConfigurarTotp'] == true,
+      totpOtpAuthUri: json['totpOtpAuthUri']?.toString(),
+      totpSecretoManual: json['totpSecretoManual']?.toString(),
+    );
+  }
+}
+
+class TotpSetupData {
+  final String secretoManual;
+  final String otpauthUri;
+  final String emisor;
+  final String correo;
+  final bool totpHabilitado;
+
+  const TotpSetupData({
+    required this.secretoManual,
+    required this.otpauthUri,
+    required this.emisor,
+    required this.correo,
+    required this.totpHabilitado,
+  });
+
+  factory TotpSetupData.fromJson(Map<String, dynamic> json) {
+    return TotpSetupData(
+      secretoManual: json['secretoManual']?.toString() ?? '',
+      otpauthUri: json['otpauthUri']?.toString() ?? '',
+      emisor: json['emisor']?.toString() ?? 'Banca Digital',
+      correo: json['correo']?.toString() ?? '',
+      totpHabilitado: json['totpHabilitado'] == true,
     );
   }
 }
