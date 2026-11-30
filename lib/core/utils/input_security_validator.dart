@@ -97,9 +97,57 @@ class InputSecurityValidator {
 
   /// Formateadores para montos decimales.
   static List<TextInputFormatter> get montoDecimalFormatters => [
-        FilteringTextInputFormatter.allow(RegExp(r'[\d.,]')),
+        FilteringTextInputFormatter.allow(RegExp(r'[\d.]')),
         LengthLimitingTextInputFormatter(14),
       ];
+
+  /// Formateadores para referencias o números de contrato de servicios.
+  static List<TextInputFormatter> get referenciaServicioFormatters => [
+        FilteringTextInputFormatter.allow(RegExp(r'[A-Za-z0-9 .\-/_#]')),
+        LengthLimitingTextInputFormatter(50),
+      ];
+
+  /// Valida un monto monetario positivo con máximo 2 decimales y rango seguro.
+  static String? validarMontoSeguro(
+    String? val, {
+    double min = 0.01,
+    double max = 99999999.99,
+  }) {
+    final limpio = (val ?? '').trim();
+    if (limpio.isEmpty) {
+      return "El monto es obligatorio";
+    }
+    if (!RegExp(r'^\d{1,10}(\.\d{1,2})?$').hasMatch(limpio)) {
+      return "Ingresa un monto válido (máximo 2 decimales)";
+    }
+    final monto = double.tryParse(limpio);
+    if (monto == null || monto < min) {
+      return "El monto debe ser al menos \$${min.toStringAsFixed(2)}";
+    }
+    if (monto > max) {
+      return "El monto supera el límite permitido";
+    }
+    return null;
+  }
+
+  /// Valida referencias de pago de servicios contra longitud inválida o inyecciones.
+  static String? validarReferenciaServicio(String? val) {
+    final limpio = limpiar(val ?? '');
+    if (limpio.isEmpty) {
+      return "La referencia del servicio es obligatoria";
+    }
+    if (limpio.length < 4) {
+      return "La referencia debe tener al menos 4 caracteres";
+    }
+    if (limpio.length > 50) {
+      return "La referencia no puede exceder 50 caracteres";
+    }
+    if (contieneInyeccion(limpio) ||
+        !RegExp(r'^[A-Za-z0-9 ./_#-]{4,50}$').hasMatch(limpio)) {
+      return "La referencia contiene caracteres no permitidos";
+    }
+    return null;
+  }
 
   /// Limpia controles invisibles y colapsa espacios múltiples antes de enviar al API.
   static String limpiar(String valor) {

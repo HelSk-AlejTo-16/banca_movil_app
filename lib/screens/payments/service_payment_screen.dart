@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/utils/formatters.dart';
+import '../../core/utils/input_security_validator.dart';
 import '../../core/widgets/glass_widgets.dart';
 import '../../models/product_model.dart';
 import '../../providers/account_provider.dart';
@@ -71,18 +72,14 @@ class _ServicePaymentScreenState extends State<ServicePaymentScreen> {
               TextFormField(
                 controller: montoController,
                 keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                inputFormatters: InputSecurityValidator.montoDecimalFormatters,
                 decoration: const InputDecoration(
                   labelText: "Monto a depositar (MXN)",
                   prefixText: r"$ ",
                   border: OutlineInputBorder(),
                 ),
-                validator: (val) {
-                  final m = double.tryParse((val ?? '').trim());
-                  if (m == null || m <= 0) {
-                    return "Ingresa un monto mayor a 0";
-                  }
-                  return null;
-                },
+                validator: (val) =>
+                    InputSecurityValidator.validarMontoSeguro(val),
               ),
             ],
           ),
@@ -452,20 +449,13 @@ class _ServicePaymentScreenState extends State<ServicePaymentScreen> {
               TextFormField(
                 controller: _referenciaController,
                 keyboardType: TextInputType.text,
+                inputFormatters: InputSecurityValidator.referenciaServicioFormatters,
                 decoration: InputDecoration(
                   labelText: "Número de Servicio o Contrato",
                   prefixIcon: const Icon(Icons.tag_rounded),
                   helperText: widget.producto.legend ?? "Ingresa la referencia ubicada en tu recibo.",
                 ),
-                validator: (val) {
-                  if (val == null || val.trim().isEmpty) {
-                    return "La referencia del servicio es obligatoria";
-                  }
-                  if (val.trim().length < 4) {
-                    return "La referencia es demasiado corta";
-                  }
-                  return null;
-                },
+                validator: InputSecurityValidator.validarReferenciaServicio,
               ),
               const SizedBox(height: 20),
 
@@ -474,6 +464,7 @@ class _ServicePaymentScreenState extends State<ServicePaymentScreen> {
                 controller: _montoController,
                 keyboardType: const TextInputType.numberWithOptions(decimal: true),
                 readOnly: widget.producto.tienePrecioFijo,
+                inputFormatters: InputSecurityValidator.montoDecimalFormatters,
                 decoration: InputDecoration(
                   labelText: "Monto a Pagar",
                   prefixIcon: const Icon(Icons.attach_money),
@@ -481,12 +472,8 @@ class _ServicePaymentScreenState extends State<ServicePaymentScreen> {
                       ? "Este servicio cuenta con una tarifa fija establecida."
                       : "Ingresa el importe exacto de tu recibo.",
                 ),
-                validator: (val) {
-                  if (val == null || val.trim().isEmpty) return "El monto es obligatorio";
-                  final m = double.tryParse(val.trim());
-                  if (m == null || m <= 0) return "Ingresa un monto válido mayor a 0";
-                  return null;
-                },
+                validator: (val) =>
+                    InputSecurityValidator.validarMontoSeguro(val),
               ),
               const SizedBox(height: 32),
 

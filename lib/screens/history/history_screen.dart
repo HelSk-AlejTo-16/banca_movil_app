@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/utils/formatters.dart';
+import '../../core/utils/input_security_validator.dart';
 import '../../core/widgets/financial_charts_card.dart';
 import '../../core/widgets/glass_widgets.dart';
 import '../../models/payment_models.dart';
@@ -101,6 +102,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
               child: TextField(
                 controller: _searchCtrl,
+                inputFormatters: InputSecurityValidator.textoSeguroFormatters(80),
                 decoration: InputDecoration(
                   hintText: "Buscar por servicio, referencia, folio o UPC...",
                   prefixIcon: Icon(Icons.search, color: AppColors.textSecondaryOf(context)),

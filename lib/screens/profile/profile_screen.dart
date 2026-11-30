@@ -432,26 +432,52 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         const SizedBox(height: 18),
                         TextFormField(
                           controller: nombreCtrl,
+                          inputFormatters: InputSecurityValidator.soloLetrasFormatters(50),
                           decoration: const InputDecoration(labelText: "Nombre *"),
-                          validator: (v) =>
-                              (v == null || v.trim().length < 2) ? "Mínimo 2 caracteres" : null,
+                          validator: (v) => InputSecurityValidator.validarTextoSeguro(
+                            v,
+                            "El nombre",
+                            min: 2,
+                            max: 50,
+                          ),
                         ),
                         const SizedBox(height: 12),
                         TextFormField(
                           controller: segundoNombreCtrl,
+                          inputFormatters: InputSecurityValidator.soloLetrasFormatters(50),
                           decoration: const InputDecoration(labelText: "Segundo Nombre"),
+                          validator: (v) => InputSecurityValidator.validarTextoSeguro(
+                            v,
+                            "El segundo nombre",
+                            min: 2,
+                            max: 50,
+                            obligatorio: false,
+                          ),
                         ),
                         const SizedBox(height: 12),
                         TextFormField(
                           controller: apellidoPatCtrl,
+                          inputFormatters: InputSecurityValidator.soloLetrasFormatters(50),
                           decoration: const InputDecoration(labelText: "Apellido Paterno *"),
-                          validator: (v) =>
-                              (v == null || v.trim().length < 2) ? "Mínimo 2 caracteres" : null,
+                          validator: (v) => InputSecurityValidator.validarTextoSeguro(
+                            v,
+                            "El apellido paterno",
+                            min: 2,
+                            max: 50,
+                          ),
                         ),
                         const SizedBox(height: 12),
                         TextFormField(
                           controller: apellidoMatCtrl,
+                          inputFormatters: InputSecurityValidator.soloLetrasFormatters(50),
                           decoration: const InputDecoration(labelText: "Apellido Materno"),
+                          validator: (v) => InputSecurityValidator.validarTextoSeguro(
+                            v,
+                            "El apellido materno",
+                            min: 2,
+                            max: 50,
+                            obligatorio: false,
+                          ),
                         ),
                         const SizedBox(height: 12),
                         DropdownButtonFormField<String>(
@@ -483,16 +509,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         TextFormField(
                           controller: correoCtrl,
                           keyboardType: TextInputType.emailAddress,
+                          inputFormatters: InputSecurityValidator.emailFormatters,
                           decoration: const InputDecoration(labelText: "Correo Electrónico *"),
-                          validator: (v) =>
-                              (v == null || !v.contains('@')) ? "Correo inválido" : null,
+                          validator: InputSecurityValidator.validarCorreoSeguro,
                         ),
                         const SizedBox(height: 12),
                         TextFormField(
                           controller: telMovilCtrl,
                           keyboardType: TextInputType.phone,
                           maxLength: 10,
-                          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                          inputFormatters: [
+                            FilteringTextInputFormatter.digitsOnly,
+                            LengthLimitingTextInputFormatter(10),
+                          ],
                           decoration: const InputDecoration(
                             labelText: "Teléfono Móvil *",
                             counterText: "",
@@ -507,11 +536,21 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           controller: telAltCtrl,
                           keyboardType: TextInputType.phone,
                           maxLength: 10,
-                          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                          inputFormatters: [
+                            FilteringTextInputFormatter.digitsOnly,
+                            LengthLimitingTextInputFormatter(10),
+                          ],
                           decoration: const InputDecoration(
                             labelText: "Teléfono Alternativo",
                             counterText: "",
                           ),
+                          validator: (v) {
+                            final t = (v ?? '').trim();
+                            if (t.isNotEmpty && !RegExp(r'^\d{10}$').hasMatch(t)) {
+                              return "Debe contener 10 dígitos";
+                            }
+                            return null;
+                          },
                         ),
                         const SizedBox(height: 18),
                         const Text("Domicilio", style: TextStyle(fontWeight: FontWeight.bold)),
@@ -701,9 +740,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         const SizedBox(height: 12),
                         TextFormField(
                           controller: calleCtrl,
+                          inputFormatters: InputSecurityValidator.textoSeguroFormatters(100),
                           decoration: const InputDecoration(labelText: "Calle *"),
-                          validator: (v) =>
-                              (v == null || v.trim().isEmpty) ? "Obligatorio" : null,
+                          validator: (v) => InputSecurityValidator.validarTextoSeguro(
+                            v,
+                            "La calle",
+                            min: 2,
+                            max: 100,
+                          ),
                         ),
                         const SizedBox(height: 12),
                         Row(
@@ -711,16 +755,31 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             Expanded(
                               child: TextFormField(
                                 controller: numExtCtrl,
-                                decoration: const InputDecoration(labelText: "No. Exterior *"),
+                                inputFormatters:
+                                    InputSecurityValidator.numeroDomicilioFormatters,
+                                decoration:
+                                    const InputDecoration(labelText: "No. Exterior *"),
                                 validator: (v) =>
-                                    (v == null || v.trim().isEmpty) ? "Obligatorio" : null,
+                                    InputSecurityValidator.validarNumeroDomicilio(
+                                  v,
+                                  "El número exterior",
+                                ),
                               ),
                             ),
                             const SizedBox(width: 12),
                             Expanded(
                               child: TextFormField(
                                 controller: numIntCtrl,
-                                decoration: const InputDecoration(labelText: "No. Interior"),
+                                inputFormatters:
+                                    InputSecurityValidator.numeroDomicilioFormatters,
+                                decoration:
+                                    const InputDecoration(labelText: "No. Interior"),
+                                validator: (v) =>
+                                    InputSecurityValidator.validarNumeroDomicilio(
+                                  v,
+                                  "El número interior",
+                                  obligatorio: false,
+                                ),
                               ),
                             ),
                           ],
@@ -736,11 +795,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         TextFormField(
                           controller: ingresoCtrl,
                           keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                          inputFormatters: InputSecurityValidator.montoDecimalFormatters,
                           decoration: const InputDecoration(labelText: "Ingreso Mensual (MXN) *"),
-                          validator: (v) {
-                            final d = double.tryParse(v?.trim().replaceAll(',', '') ?? '');
-                            return (d == null || d <= 0) ? "Monto mayor a 0" : null;
-                          },
+                          validator: (v) => InputSecurityValidator.validarMontoSeguro(v),
                         ),
                         const SizedBox(height: 22),
                         ElevatedButton(
@@ -749,29 +806,42 @@ class _ProfileScreenState extends State<ProfileScreen> {
                               : () async {
                                   if (!formKey.currentState!.validate()) return;
                                   final payload = <String, dynamic>{
-                                    'nombre': nombreCtrl.text.trim(),
-                                    if (segundoNombreCtrl.text.trim().isNotEmpty)
-                                      'segundoNombre': segundoNombreCtrl.text.trim(),
-                                    'apellidoPaterno': apellidoPatCtrl.text.trim(),
-                                    if (apellidoMatCtrl.text.trim().isNotEmpty)
-                                      'apellidoMaterno': apellidoMatCtrl.text.trim(),
+                                    'nombre': InputSecurityValidator.limpiar(nombreCtrl.text),
+                                    if (InputSecurityValidator.limpiar(segundoNombreCtrl.text)
+                                        .isNotEmpty)
+                                      'segundoNombre': InputSecurityValidator.limpiar(
+                                        segundoNombreCtrl.text,
+                                      ),
+                                    'apellidoPaterno':
+                                        InputSecurityValidator.limpiar(apellidoPatCtrl.text),
+                                    if (InputSecurityValidator.limpiar(apellidoMatCtrl.text)
+                                        .isNotEmpty)
+                                      'apellidoMaterno': InputSecurityValidator.limpiar(
+                                        apellidoMatCtrl.text,
+                                      ),
                                     'fechaNacimiento': perfil.fechaNacimiento,
                                     'sexo': perfil.sexo,
                                     'estadoCivil': estadoCivil,
-                                    'nacionalidad': nacionalidadCtrl.text.trim(),
+                                    'nacionalidad': InputSecurityValidator.limpiar(
+                                      nacionalidadCtrl.text,
+                                    ),
                                     'correo': correoCtrl.text.trim().toLowerCase(),
                                     'telefonoMovil': telMovilCtrl.text.trim(),
                                     if (telAltCtrl.text.trim().isNotEmpty)
                                       'telefonoAlternativo': telAltCtrl.text.trim(),
                                     'direccion': {
-                                      'calle': calleCtrl.text.trim(),
-                                      'numeroExterior': numExtCtrl.text.trim(),
-                                      if (numIntCtrl.text.trim().isNotEmpty)
-                                        'numeroInterior': numIntCtrl.text.trim(),
+                                      'calle': InputSecurityValidator.limpiar(calleCtrl.text),
+                                      'numeroExterior':
+                                          InputSecurityValidator.limpiar(numExtCtrl.text),
+                                      if (InputSecurityValidator.limpiar(numIntCtrl.text)
+                                          .isNotEmpty)
+                                        'numeroInterior':
+                                            InputSecurityValidator.limpiar(numIntCtrl.text),
                                       'colonia': coloniaSeleccionada,
                                       'municipio': municipioSeleccionado,
                                       'estado': estadoSeleccionado,
-                                      'codigoPostal': cpCtrl.text.trim(),
+                                      'codigoPostal':
+                                          InputSecurityValidator.limpiar(cpCtrl.text),
                                       'pais': paisSeleccionado,
                                     },
                                     'informacionLaboral': {

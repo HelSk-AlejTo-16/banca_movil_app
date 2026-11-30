@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/utils/formatters.dart';
+import '../../core/utils/input_security_validator.dart';
 import '../../core/widgets/glass_widgets.dart';
 import '../../models/admin_models.dart';
 import '../../providers/admin_provider.dart';
@@ -248,26 +249,31 @@ class _AdminUserDetailScreenState extends State<AdminUserDetailScreen> {
               TextFormField(
                 controller: montoController,
                 keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                inputFormatters: InputSecurityValidator.montoDecimalFormatters,
                 decoration: const InputDecoration(
                   labelText: "Monto a abonar (MXN)",
                   prefixText: r"$ ",
                   border: OutlineInputBorder(),
                 ),
-                validator: (val) {
-                  final monto = double.tryParse((val ?? '').trim());
-                  if (monto == null || monto <= 0) {
-                    return "Ingresa un monto mayor a 0";
-                  }
-                  return null;
-                },
+                validator: (val) =>
+                    InputSecurityValidator.validarMontoSeguro(val),
               ),
               const SizedBox(height: 12),
               TextFormField(
                 controller: conceptoController,
                 maxLength: 100,
+                inputFormatters:
+                    InputSecurityValidator.textoSeguroFormatters(100),
                 decoration: const InputDecoration(
                   labelText: "Concepto",
                   border: OutlineInputBorder(),
+                ),
+                validator: (val) => InputSecurityValidator.validarTextoSeguro(
+                  val,
+                  "El concepto",
+                  min: 2,
+                  max: 100,
+                  obligatorio: false,
                 ),
               ),
             ],

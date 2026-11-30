@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/utils/formatters.dart';
+import '../../core/utils/input_security_validator.dart';
 import '../../core/widgets/glass_widgets.dart';
 import '../../models/admin_models.dart';
 import '../../providers/admin_provider.dart';
@@ -212,6 +213,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                       children: [
                         TextField(
                           controller: _searchController,
+                          inputFormatters:
+                              InputSecurityValidator.textoSeguroFormatters(100),
                           onChanged: _onSearchChanged,
                           onSubmitted: (val) =>
                               admin.actualizarFiltros(busqueda: val),

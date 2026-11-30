@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/utils/formatters.dart';
+import '../../core/utils/input_security_validator.dart';
 import '../../core/widgets/glass_widgets.dart';
 import '../../models/product_model.dart';
 import '../../providers/account_provider.dart';
@@ -75,18 +77,14 @@ class _RechargeScreenState extends State<RechargeScreen> {
               TextFormField(
                 controller: montoController,
                 keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                inputFormatters: InputSecurityValidator.montoDecimalFormatters,
                 decoration: const InputDecoration(
                   labelText: "Monto a depositar (MXN)",
                   prefixText: r"$ ",
                   border: OutlineInputBorder(),
                 ),
-                validator: (val) {
-                  final m = double.tryParse((val ?? '').trim());
-                  if (m == null || m <= 0) {
-                    return "Ingresa un monto mayor a 0";
-                  }
-                  return null;
-                },
+                validator: (val) =>
+                    InputSecurityValidator.validarMontoSeguro(val),
               ),
             ],
           ),
@@ -452,6 +450,10 @@ class _RechargeScreenState extends State<RechargeScreen> {
                 controller: _telefonoController,
                 keyboardType: TextInputType.phone,
                 maxLength: 10,
+                inputFormatters: [
+                  FilteringTextInputFormatter.digitsOnly,
+                  LengthLimitingTextInputFormatter(10),
+                ],
                 decoration: const InputDecoration(
                   labelText: "Número Celular",
                   prefixIcon: Icon(Icons.phone_iphone),

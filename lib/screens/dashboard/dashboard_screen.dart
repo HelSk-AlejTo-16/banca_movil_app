@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/utils/formatters.dart';
+import '../../core/utils/input_security_validator.dart';
 import '../../core/widgets/financial_charts_card.dart';
 import '../../core/widgets/glass_widgets.dart';
 import '../../models/account_models.dart';
@@ -164,26 +165,32 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       TextFormField(
                         controller: montoController,
                         keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                        inputFormatters: InputSecurityValidator.montoDecimalFormatters,
                         decoration: const InputDecoration(
                           labelText: "Monto a depositar (MXN)",
                           prefixText: r"$ ",
                           border: OutlineInputBorder(),
                         ),
-                        validator: (val) {
-                          final m = double.tryParse((val ?? '').trim());
-                          if (m == null || m <= 0) {
-                            return "Ingresa un monto mayor a 0";
-                          }
-                          return null;
-                        },
+                        validator: (val) =>
+                            InputSecurityValidator.validarMontoSeguro(val),
                       ),
                       const SizedBox(height: 12),
                       TextFormField(
                         controller: conceptoController,
                         maxLength: 80,
+                        inputFormatters:
+                            InputSecurityValidator.textoSeguroFormatters(80),
                         decoration: const InputDecoration(
                           labelText: "Concepto (opcional)",
                           border: OutlineInputBorder(),
+                        ),
+                        validator: (val) =>
+                            InputSecurityValidator.validarTextoSeguro(
+                          val,
+                          "El concepto",
+                          min: 2,
+                          max: 80,
+                          obligatorio: false,
                         ),
                       ),
                       const SizedBox(height: 16),

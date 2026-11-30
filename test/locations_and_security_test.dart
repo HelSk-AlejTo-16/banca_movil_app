@@ -50,6 +50,25 @@ void main() {
     });
   });
 
+  group('InputSecurityValidator montos y referencias', () {
+    test('validarMontoSeguro exige montos positivos con máximo 2 decimales', () {
+      expect(InputSecurityValidator.validarMontoSeguro('150.50'), isNull);
+      expect(InputSecurityValidator.validarMontoSeguro('100'), isNull);
+      expect(InputSecurityValidator.validarMontoSeguro('0'), isNotNull);
+      expect(InputSecurityValidator.validarMontoSeguro('-25'), isNotNull);
+      expect(InputSecurityValidator.validarMontoSeguro('10.999'), isNotNull);
+      expect(InputSecurityValidator.validarMontoSeguro('10; DROP'), isNotNull);
+    });
+
+    test('validarReferenciaServicio bloquea cargas SQLi/XSS y acepta referencias válidas', () {
+      expect(InputSecurityValidator.validarReferenciaServicio('REF-123456'), isNull);
+      expect(InputSecurityValidator.validarReferenciaServicio('CTA#001/2026'), isNull);
+      expect(InputSecurityValidator.validarReferenciaServicio("1234' OR '1'='1"), isNotNull);
+      expect(InputSecurityValidator.validarReferenciaServicio('<script>alert(1)</script>'), isNotNull);
+      expect(InputSecurityValidator.validarReferenciaServicio('12'), isNotNull);
+    });
+  });
+
   group('MexicoLocations multi-país con API', () {
     test('consulta países, estados y ciudades para otros países vía CountriesNow', () async {
       final dio = Dio()
