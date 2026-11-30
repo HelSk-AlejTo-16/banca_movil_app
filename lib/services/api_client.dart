@@ -49,9 +49,6 @@ class ApiClient {
           final data = error.response?.data;
           final String mensajeAmigableError = mensajeAmigable(error);
           final String endpoint = error.requestOptions.path;
-          final String codigoBackend = (data is Map && data['codigo'] != null)
-              ? data['codigo'].toString()
-              : (status?.toString() ?? 'RED');
           final String detalleTecnico = [
             if (error.requestOptions.method.isNotEmpty) error.requestOptions.method,
             if (endpoint.isNotEmpty) endpoint,
@@ -60,19 +57,22 @@ class ApiClient {
           ].join(' • ');
 
           _apiErrorController.add({
-            'origen': endpoint.isNotEmpty ? endpoint : 'API Bancaria',
-            'titulo': esFalloDeRedOTimeout(error)
-                ? 'Error de Red o Tiempo de Espera'
-                : 'Error en Servicio ($codigoBackend)',
-            'mensajeUsuario': mensajeAmigableError,
+            'origen': endpoint.isNotEmpty ? endpoint : 'Banca Digital',
+            'titulo': status == 401
+                ? 'Sesión cerrada'
+                : (esFalloDeRedOTimeout(error)
+                    ? 'Error de Red o Tiempo de Espera'
+                    : 'Aviso del servicio'),
+            'mensajeUsuario': status == 401
+                ? _mensajeSesionCerrada(data)
+                : mensajeAmigableError,
             'detalleTecnico': detalleTecnico,
             'codigoHttp': status ?? 0,
             'fecha': DateTime.now().toIso8601String(),
           });
 
           if (status == 401) {
-            final String mensaje = (data is Map ? data['mensaje']?.toString() : null) ??
-                "Tu sesión ha expirado o fue cerrada desde otra plataforma.";
+            final String mensaje = _mensajeSesionCerrada(data);
 
             // Si no estamos en el endpoint de login o 2FA, notificar cierre de sesión
             if (!error.requestOptions.path.contains("/auth/login") &&
@@ -188,7 +188,7 @@ class ApiClient {
       return "No pudimos conectarnos con el servidor bancario en este momento. Verifica tu conexión a internet o intenta más tarde.";
     }
     if (statusCode == 401) {
-      return "Tu sesión expiró o las credenciales no son válidas. Por favor, vuelve a iniciar sesión.";
+      return "Se cerró tu sesión. Por favor, vuelve a iniciar sesión.";
     }
     if (statusCode == 403) {
       return "No tienes permisos para realizar esta operación.";
@@ -203,6 +203,15 @@ class ApiClient {
     return "No fue posible $accion en este momento. Por favor, intenta nuevamente.";
   }
 
+  static String _mensajeSesionCerrada(dynamic data) {
+    final crudo = (data is Map ? data['mensaje']?.toString() : null) ?? '';
+    final lower = crudo.toLowerCase();
+    if (lower.contains('otra plataforma') || lower.contains('otro dispositivo')) {
+      return "Se cerró tu sesión porque se inició sesión en otro dispositivo.";
+    }
+    return "Se cerró tu sesión. Por favor, vuelve a iniciar sesión.";
+  }
+
   static bool _pareceTrazaTecnica(String texto) {
     final lower = texto.toLowerCase();
     return lower.contains('xmlhttprequest') ||
@@ -210,6 +219,11 @@ class ApiClient {
         lower.contains('dioexception') ||
         lower.contains('clientexception') ||
         lower.contains('connection refused') ||
-        lower.contains('stacktrace');
+        lower.contains('stacktrace') ||
+        lower.contains('jwt') ||
+        lower.contains('token') ||
+        lower.contains('bcrypt') ||
+        lower.contains('utf-8') ||
+        lower.contains('ticket');
   }
 }

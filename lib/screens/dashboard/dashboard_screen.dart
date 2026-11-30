@@ -34,6 +34,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   Future<void> _cerrarSesion() async {
+    final messenger = ScaffoldMessenger.of(context);
+    final navigator = Navigator.of(context);
     final auth = context.read<AuthProvider>();
     final account = context.read<AccountProvider>();
     final payment = context.read<PaymentProvider>();
@@ -44,9 +46,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
     payment.limpiar();
     admin.limpiar();
 
-    if (mounted) {
-      Navigator.of(context).pushNamedAndRemoveUntil('/login', (route) => false);
-    }
+    navigator.pushNamedAndRemoveUntil('/login', (route) => false);
+    messenger.showSnackBar(
+      const SnackBar(
+        content: Text("Saliste de tu sesión correctamente."),
+      ),
+    );
   }
 
   Future<void> _sincronizarSaldoDesdeBD({bool mostrarMensajeSinCambios = true}) async {

@@ -130,7 +130,7 @@ class _BancaAppState extends State<BancaApp> {
         backgroundColor: AppColors.warning,
         duration: Duration(seconds: 5),
         content: Text(
-          "Por tu seguridad, la sesión se cerró automáticamente tras 5 minutos de inactividad.",
+          "Por tu seguridad, se cerró tu sesión automáticamente por inactividad.",
         ),
       ),
     );
