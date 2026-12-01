@@ -44,6 +44,21 @@ class CatalogProvider extends ChangeNotifier {
   List<ServicioResumen> get serviciosPagina => _serviciosPagina;
   List<Producto> get productos => _productosPagina;
 
+  String? buscarLegendPorIdProducto(String idProducto) {
+    final id = int.tryParse(idProducto.trim());
+    if (id == null) return null;
+    for (final lista in [_productosPagina, _respaldoProductos]) {
+      for (final item in lista) {
+        if (item.idProducto == id &&
+            item.legend != null &&
+            item.legend!.trim().isNotEmpty) {
+          return item.legend!.replaceAll(RegExp(r'\s+'), ' ').trim();
+        }
+      }
+    }
+    return null;
+  }
+
   int get rangoInicio => _totalElementos == 0 ? 0 : (_paginaActual * _tamanoPagina) + 1;
   int get rangoFin => math.min((_paginaActual + 1) * _tamanoPagina, _totalElementos);
 

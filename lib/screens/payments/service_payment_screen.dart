@@ -404,7 +404,10 @@ class _ServicePaymentScreenState extends State<ServicePaymentScreen> {
       );
       Navigator.of(context).pushReplacement(
         MaterialPageRoute(
-          builder: (_) => ReceiptScreen(comprobante: payment.ultimoComprobante!),
+          builder: (_) => ReceiptScreen(
+            comprobante: payment.ultimoComprobante!,
+            legendFallback: widget.producto.legend,
+          ),
         ),
       );
     } else {
@@ -418,7 +421,10 @@ class _ServicePaymentScreenState extends State<ServicePaymentScreen> {
         );
         Navigator.of(context).pushReplacement(
           MaterialPageRoute(
-            builder: (_) => ReceiptScreen(comprobante: payment.ultimoComprobante!),
+            builder: (_) => ReceiptScreen(
+              comprobante: payment.ultimoComprobante!,
+              legendFallback: widget.producto.legend,
+            ),
           ),
         );
       } else if (payment.ultimoFalloFueRed) {

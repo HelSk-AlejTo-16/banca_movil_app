@@ -5,20 +5,36 @@ import '../../core/utils/formatters.dart';
 import '../../core/widgets/glass_widgets.dart';
 import '../../models/payment_models.dart';
 import '../../models/product_model.dart';
+import '../../providers/catalog_provider.dart';
 import '../../providers/payment_provider.dart';
 
 class ReceiptScreen extends StatelessWidget {
   final PagoResponse comprobante;
+  final String? legendFallback;
 
-  const ReceiptScreen({super.key, required this.comprobante});
+  const ReceiptScreen({
+    super.key,
+    required this.comprobante,
+    this.legendFallback,
+  });
 
   @override
   Widget build(BuildContext context) {
     final payment = context.watch<PaymentProvider>();
+    final catalog = context.watch<CatalogProvider>();
     final esExitoso = comprobante.esExitoso;
     final esPendiente = comprobante.esPendienteConciliacion;
-    final leyendaComprobante =
-        (comprobante.legend ?? '').replaceAll(RegExp(r'\s+'), ' ').trim();
+    String limpiarLegend(String? raw) =>
+        (raw ?? '').replaceAll(RegExp(r'\s+'), ' ').trim();
+    final leyendaDirecta = limpiarLegend(comprobante.legend);
+    final leyendaExtra = limpiarLegend(legendFallback);
+    final leyendaComprobante = leyendaDirecta.isNotEmpty
+        ? leyendaDirecta
+        : (leyendaExtra.isNotEmpty
+            ? leyendaExtra
+            : limpiarLegend(
+                catalog.buscarLegendPorIdProducto(comprobante.idProducto),
+              ));
     final subtituloLimpio = () {
       final raw = (comprobante.mensaje ?? '').trim();
       if (raw.isEmpty) {
@@ -211,60 +227,61 @@ class ReceiptScreen extends StatelessWidget {
                       const Divider(height: 20),
                       _ItemTicket(etiqueta: "Nuevo Saldo Disponible", valor: Formatters.formatearMoneda(comprobante.saldoRestante!)),
                     ],
-                  ],
-                ),
-              ),
-              if (leyendaComprobante.isNotEmpty) ...[
-                const SizedBox(height: 16),
-                Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: AppColors.info.withValues(alpha: 0.10),
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(
-                      color: AppColors.info.withValues(alpha: 0.28),
-                    ),
-                  ),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Padding(
-                        padding: EdgeInsets.only(top: 2),
-                        child: Icon(
-                          Icons.info_outline_rounded,
-                          size: 18,
-                          color: AppColors.info,
+                    if (leyendaComprobante.isNotEmpty) ...[
+                      const Divider(height: 22),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(13),
+                        decoration: BoxDecoration(
+                          color: AppColors.info.withValues(alpha: 0.10),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: AppColors.info.withValues(alpha: 0.28),
+                          ),
                         ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(
+                        child: Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(
-                              "Leyenda / Información del Servicio",
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w700,
-                                color: AppColors.textPrimaryOf(context),
+                            const Padding(
+                              padding: EdgeInsets.only(top: 2),
+                              child: Icon(
+                                Icons.info_outline_rounded,
+                                size: 17,
+                                color: AppColors.info,
                               ),
                             ),
-                            const SizedBox(height: 4),
-                            Text(
-                              leyendaComprobante,
-                              style: TextStyle(
-                                fontSize: 12.5,
-                                height: 1.45,
-                                color: AppColors.textSecondaryOf(context),
+                            const SizedBox(width: 9),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    "Leyenda / Información del Servicio",
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColors.textPrimaryOf(context),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    leyendaComprobante,
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      height: 1.45,
+                                      color: AppColors.textSecondaryOf(context),
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
                           ],
                         ),
                       ),
                     ],
-                  ),
+                  ],
                 ),
-              ],
+              ),
               const SizedBox(height: 28),
 
               // Botón especial de conciliación si quedó en timeout

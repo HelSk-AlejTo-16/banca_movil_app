@@ -408,7 +408,10 @@ class _RechargeScreenState extends State<RechargeScreen> {
       );
       Navigator.of(context).pushReplacement(
         MaterialPageRoute(
-          builder: (_) => ReceiptScreen(comprobante: payment.ultimoComprobante!),
+          builder: (_) => ReceiptScreen(
+            comprobante: payment.ultimoComprobante!,
+            legendFallback: widget.producto.legend,
+          ),
         ),
       );
     } else {
@@ -421,7 +424,10 @@ class _RechargeScreenState extends State<RechargeScreen> {
         );
         Navigator.of(context).pushReplacement(
           MaterialPageRoute(
-            builder: (_) => ReceiptScreen(comprobante: payment.ultimoComprobante!),
+            builder: (_) => ReceiptScreen(
+              comprobante: payment.ultimoComprobante!,
+              legendFallback: widget.producto.legend,
+            ),
           ),
         );
       } else if (payment.ultimoFalloFueRed) {
