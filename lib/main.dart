@@ -328,11 +328,15 @@ class _BancaAppState extends State<BancaApp> with WidgetsBindingObserver {
                 ),
               );
             },
-            initialRoute: '/login',
+            initialRoute: '/',
             onGenerateRoute: (settings) {
               switch (settings.name) {
-                case '/login':
+                case '/':
                   return MaterialPageRoute(builder: (_) => const LoginScreen());
+                case '/login':
+                  return MaterialPageRoute(
+                    builder: (_) => const LoginScreen(abrirDirectoEnLogin: true),
+                  );
                 case '/register':
                   return MaterialPageRoute(builder: (_) => const RegisterScreen());
                 case '/dashboard':

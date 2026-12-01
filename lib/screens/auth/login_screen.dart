@@ -11,13 +11,16 @@ import '../../providers/auth_provider.dart';
 import '../../services/biometric_service.dart';
 import '../../services/storage_service.dart';
 import 'forgot_password_screen.dart';
+import 'landing_home_section.dart';
 import 'register_screen.dart';
 import 'two_factor_screen.dart';
 
-enum _LoginSection { acceso, servicios, seguridad, soporte }
+enum _LoginSection { inicio, acceso, servicios, seguridad, soporte }
 
 class LoginScreen extends StatefulWidget {
-  const LoginScreen({super.key});
+  final bool abrirDirectoEnLogin;
+
+  const LoginScreen({super.key, this.abrirDirectoEnLogin = false});
 
   @override
   State<LoginScreen> createState() => _LoginScreenState();
@@ -26,7 +29,7 @@ class LoginScreen extends StatefulWidget {
 class _LoginScreenState extends State<LoginScreen> {
   final _scaffoldKey = GlobalKey<ScaffoldState>();
   final _formKey = GlobalKey<FormState>();
-  _LoginSection _seccionActiva = _LoginSection.acceso;
+  late _LoginSection _seccionActiva;
   final _correoController = TextEditingController();
   final _passwordController = TextEditingController();
   final _passwordFocusNode = FocusNode();
@@ -43,6 +46,8 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   void initState() {
     super.initState();
+    _seccionActiva =
+        widget.abrirDirectoEnLogin ? _LoginSection.acceso : _LoginSection.inicio;
     _cargarEstadoBiometria();
   }
 
@@ -362,6 +367,12 @@ class _LoginScreenState extends State<LoginScreen> {
                   ),
                 ),
                 _MenuNavTile(
+                  icon: Icons.home_rounded,
+                  label: "Inicio",
+                  selected: _seccionActiva == _LoginSection.inicio,
+                  onTap: () => seleccionarSeccion(_LoginSection.inicio),
+                ),
+                _MenuNavTile(
                   icon: Icons.login_rounded,
                   label: "Iniciar Sesión",
                   selected: _seccionActiva == _LoginSection.acceso,
@@ -522,6 +533,7 @@ class _LoginScreenState extends State<LoginScreen> {
           ),
         ];
         break;
+      case _LoginSection.inicio:
       case _LoginSection.acceso:
         return const SizedBox.shrink();
     }
@@ -828,14 +840,28 @@ class _LoginScreenState extends State<LoginScreen> {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                GlassCard(
-                  borderRadius: 14,
-                  padding: EdgeInsets.zero,
-                  child: IconButton(
-                    tooltip: "Menú de plataforma",
-                    icon: Icon(Icons.menu_rounded, color: textPrimary),
-                    onPressed: () => _scaffoldKey.currentState?.openDrawer(),
-                  ),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    GlassCard(
+                      borderRadius: 14,
+                      padding: EdgeInsets.zero,
+                      child: IconButton(
+                        tooltip: "Menú de plataforma",
+                        icon: Icon(Icons.menu_rounded, color: textPrimary),
+                        onPressed: () => _scaffoldKey.currentState?.openDrawer(),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Text(
+                      "Banca Digital",
+                      style: TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.bold,
+                        color: textPrimary,
+                      ),
+                    ),
+                  ],
                 ),
                 ThemeToggleButton(iconColor: textSecondary),
               ],
@@ -855,9 +881,19 @@ class _LoginScreenState extends State<LoginScreen> {
               20,
               28,
             ),
-            child: _seccionActiva == _LoginSection.acceso
-                ? tarjetaLogin
-                : _construirTarjetaSeccionInformativa(context),
+            child: _seccionActiva == _LoginSection.inicio
+                ? LandingHomeSection(
+                    onIniciarSesion: () =>
+                        setState(() => _seccionActiva = _LoginSection.acceso),
+                    onCrearCuenta: _irARegistro,
+                    onVerServicios: () =>
+                        setState(() => _seccionActiva = _LoginSection.servicios),
+                    onVerSeguridad: () =>
+                        setState(() => _seccionActiva = _LoginSection.seguridad),
+                  )
+                : _seccionActiva == _LoginSection.acceso
+                    ? tarjetaLogin
+                    : _construirTarjetaSeccionInformativa(context),
           ),
         ),
       ],
