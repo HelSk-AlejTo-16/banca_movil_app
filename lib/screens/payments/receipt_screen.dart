@@ -17,6 +17,8 @@ class ReceiptScreen extends StatelessWidget {
     final payment = context.watch<PaymentProvider>();
     final esExitoso = comprobante.esExitoso;
     final esPendiente = comprobante.esPendienteConciliacion;
+    final leyendaComprobante =
+        (comprobante.legend ?? '').replaceAll(RegExp(r'\s+'), ' ').trim();
     final subtituloLimpio = () {
       final raw = (comprobante.mensaje ?? '').trim();
       if (raw.isEmpty) {
@@ -212,6 +214,57 @@ class ReceiptScreen extends StatelessWidget {
                   ],
                 ),
               ),
+              if (leyendaComprobante.isNotEmpty) ...[
+                const SizedBox(height: 16),
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: AppColors.info.withValues(alpha: 0.10),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                      color: AppColors.info.withValues(alpha: 0.28),
+                    ),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Padding(
+                        padding: EdgeInsets.only(top: 2),
+                        child: Icon(
+                          Icons.info_outline_rounded,
+                          size: 18,
+                          color: AppColors.info,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              "Leyenda / Información del Servicio",
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.textPrimaryOf(context),
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              leyendaComprobante,
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                height: 1.45,
+                                color: AppColors.textSecondaryOf(context),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
               const SizedBox(height: 28),
 
               // Botón especial de conciliación si quedó en timeout

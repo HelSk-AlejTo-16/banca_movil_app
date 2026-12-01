@@ -304,7 +304,10 @@ class Producto {
           : int.tryParse(json['tipoFront']?.toString() ?? '2') ?? 2,
       tipoReferencia: json['tipoReferencia']?.toString() ?? 'c',
       hasDigitoVerificador: json['hasDigitoVerificador'] == true,
-      legend: json['legend']?.toString(),
+      legend: () {
+        final raw = json['legend']?.toString().replaceAll(RegExp(r'\s+'), ' ').trim();
+        return (raw == null || raw.isEmpty) ? null : raw;
+      }(),
       activo: json['activo'] != false,
       logoUrl: json['logoUrl']?.toString(),
     );

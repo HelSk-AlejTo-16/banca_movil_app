@@ -68,6 +68,7 @@ class PagoResponse {
   final double? saldoRestante;
   final String? mensaje;
   final String? creadoEn;
+  final String? legend;
 
   PagoResponse({
     required this.idPago,
@@ -85,12 +86,14 @@ class PagoResponse {
     this.saldoRestante,
     this.mensaje,
     this.creadoEn,
+    this.legend,
   });
 
   bool get esExitoso => estado.toUpperCase() == "EXITOSO";
   bool get esPendienteConciliacion => estado.toUpperCase() == "PENDIENTE_CONCILIACION";
 
   factory PagoResponse.fromJson(Map<String, dynamic> json) {
+    final legendLimpia = json['legend']?.toString().replaceAll(RegExp(r'\s+'), ' ').trim();
     return PagoResponse(
       idPago: json['idPago']?.toString() ?? '',
       numCuenta: json['numeroCuenta']?.toString() ?? json['numCuenta']?.toString() ?? '',
@@ -109,6 +112,7 @@ class PagoResponse {
           : null,
       mensaje: json['mensaje']?.toString(),
       creadoEn: json['fecha']?.toString() ?? json['creadoEn']?.toString(),
+      legend: (legendLimpia == null || legendLimpia.isEmpty) ? null : legendLimpia,
     );
   }
 }

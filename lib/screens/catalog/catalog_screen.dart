@@ -68,8 +68,10 @@ class _CatalogScreenState extends State<CatalogScreen> {
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
       builder: (ctx) {
+        final legendLimpia =
+            (p.legend ?? '').replaceAll(RegExp(r'\s+'), ' ').trim();
         return GlassSheet(
-          child: Padding(
+          child: SingleChildScrollView(
             padding: const EdgeInsets.fromLTRB(24, 16, 24, 28),
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -170,7 +172,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
                     ],
                   ),
                 ),
-                if (p.legend != null && p.legend!.trim().isNotEmpty) ...[
+                if (legendLimpia.isNotEmpty) ...[
                   const SizedBox(height: 12),
                   Container(
                     padding: const EdgeInsets.all(12),
@@ -186,8 +188,8 @@ class _CatalogScreenState extends State<CatalogScreen> {
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
-                            p.legend!,
-                            style: TextStyle(fontSize: 12, color: AppColors.textPrimaryOf(ctx)),
+                            legendLimpia,
+                            style: TextStyle(fontSize: 12, height: 1.4, color: AppColors.textPrimaryOf(ctx)),
                           ),
                         ),
                       ],

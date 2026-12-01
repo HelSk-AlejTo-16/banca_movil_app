@@ -205,10 +205,12 @@ class _RechargeScreenState extends State<RechargeScreen> {
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
       builder: (ctx) {
+        final legendModal =
+            (widget.producto.legend ?? '').replaceAll(RegExp(r'\s+'), ' ').trim();
         return StatefulBuilder(
           builder: (ctx, setModalState) {
             return GlassSheet(
-              child: Padding(
+              child: SingleChildScrollView(
                 padding: EdgeInsets.only(
                   left: 24,
                   right: 24,
@@ -265,6 +267,37 @@ class _RechargeScreenState extends State<RechargeScreen> {
                       ],
                     ),
                   ),
+                  if (legendModal.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: AppColors.info.withValues(alpha: 0.10),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: AppColors.info.withValues(alpha: 0.25)),
+                      ),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Padding(
+                            padding: EdgeInsets.only(top: 1),
+                            child: Icon(Icons.info_outline_rounded, size: 17, color: AppColors.info),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              legendModal,
+                              style: TextStyle(
+                                fontSize: 12,
+                                height: 1.4,
+                                color: AppColors.textSecondaryOf(ctx),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 20),
                   if (biometriaDisponibleParaUsuario) ...[
                     OutlinedButton.icon(
@@ -453,7 +486,8 @@ class _RechargeScreenState extends State<RechargeScreen> {
     final accent = AppColors.accentOf(context);
     final textPrimary = AppColors.textPrimaryOf(context);
     final textSecondary = AppColors.textSecondaryOf(context);
-    final leyendaServicio = (widget.producto.legend ?? '').trim();
+    final leyendaServicio =
+        (widget.producto.legend ?? '').replaceAll(RegExp(r'\s+'), ' ').trim();
 
     return Scaffold(
       appBar: AppBar(
