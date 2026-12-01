@@ -43,3 +43,14 @@ jobs:
             -s build/web \
             -d '$web' \
             --overwrite true
+
+      - name: Prevent stale browser cache on Azure entry blobs
+        if: env.AZURE_STORAGE_CONNECTION_STRING != ''
+        env:
+          AZURE_STORAGE_CONNECTION_STRING: ${{ secrets.AZURE_STORAGE_CONNECTION_STRING }}
+        run: |
+          az storage blob update --connection-string "$AZURE_STORAGE_CONNECTION_STRING" -c '$web' -n index.html --content-type "text/html" --content-cache-control "no-cache, no-store, must-revalidate"
+          az storage blob update --connection-string "$AZURE_STORAGE_CONNECTION_STRING" -c '$web' -n flutter_bootstrap.js --content-type "application/javascript" --content-cache-control "no-cache, no-store, must-revalidate"
+          az storage blob update --connection-string "$AZURE_STORAGE_CONNECTION_STRING" -c '$web' -n main.dart.js --content-type "application/javascript" --content-cache-control "no-cache, no-store, must-revalidate"
+          az storage blob update --connection-string "$AZURE_STORAGE_CONNECTION_STRING" -c '$web' -n flutter_service_worker.js --content-type "application/javascript" --content-cache-control "no-cache, no-store, must-revalidate"
+          az storage blob update --connection-string "$AZURE_STORAGE_CONNECTION_STRING" -c '$web' -n version.json --content-type "application/json" --content-cache-control "no-cache, no-store, must-revalidate"
