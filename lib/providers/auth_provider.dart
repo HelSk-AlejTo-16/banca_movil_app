@@ -28,6 +28,7 @@ class AuthProvider extends ChangeNotifier {
   String _plataformaActual = ApiConstants.plataformaDetectada;
   String _rolUsuario = 'ROLE_USER';
   bool _totpHabilitado = false;
+  String _metodo2faPreferido = 'TOTP';
   ClientePerfil? _perfil;
 
   bool get isLoading => _isLoading;
@@ -48,6 +49,7 @@ class AuthProvider extends ChangeNotifier {
   String get rolUsuario => _rolUsuario;
   bool get esAdmin => _rolUsuario == 'ROLE_ADMIN';
   bool get totpHabilitado => _totpHabilitado;
+  String get metodo2faPreferido => _metodo2faPreferido;
   ClientePerfil? get perfil => _perfil;
 
   void setPlataforma(String plataforma) {
@@ -80,9 +82,6 @@ class AuthProvider extends ChangeNotifier {
     notifyListeners();
 
     final plataformaFinal = plataforma ?? ApiConstants.plataformaDetectada;
-    final metodoSolicitado =
-        (metodo2fa ?? await StorageService.obtenerMetodo2faPreferido()).trim().toUpperCase();
-    final metodo2faFinal = metodoSolicitado == 'EMAIL' ? 'EMAIL' : 'TOTP';
     _plataformaActual = plataformaFinal;
     await StorageService.guardarPlataforma(plataformaFinal);
 
@@ -90,7 +89,7 @@ class AuthProvider extends ChangeNotifier {
       correo: correo.trim(),
       password: password,
       plataforma: _plataformaActual,
-      metodo2fa: metodo2faFinal,
+      metodo2fa: metodo2fa,
     );
 
     final GenericResponse<LoginResponse> response = await _authService.login(request);
@@ -225,8 +224,36 @@ class AuthProvider extends ChangeNotifier {
       if (datos.containsKey('totpHabilitado')) {
         _totpHabilitado = datos['totpHabilitado'] == true;
       }
+      final prefRaw = datos['metodo2faPreferido']?.toString().trim().toUpperCase();
+      if (prefRaw == 'EMAIL' || prefRaw == 'TOTP') {
+        _metodo2faPreferido = prefRaw!;
+        await StorageService.guardarMetodo2faPreferido(prefRaw);
+      }
       notifyListeners();
     }
+  }
+
+  Future<bool> actualizarMetodo2faPreferido(String metodo) async {
+    final normalizado = metodo.trim().toUpperCase() == 'EMAIL' ? 'EMAIL' : 'TOTP';
+    _isLoading = true;
+    _errorMessage = null;
+    notifyListeners();
+
+    final response = await _authService.actualizarMetodo2faPreferido(normalizado);
+    _isLoading = false;
+
+    if (response.isSuccess) {
+      _metodo2faPreferido = normalizado;
+      await StorageService.guardarMetodo2faPreferido(normalizado);
+      notifyListeners();
+      return true;
+    }
+
+    _errorMessage = response.mensaje.isNotEmpty
+        ? response.mensaje
+        : "No fue posible actualizar tu método de verificación.";
+    notifyListeners();
+    return false;
   }
 
   Future<TotpSetupData?> iniciarReconfiguracionTotp(String passwordActual) async {

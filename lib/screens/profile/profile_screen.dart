@@ -49,7 +49,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   Future<void> _cargarEstadoBiometria() async {
-    final metodoPreferido = await StorageService.obtenerMetodo2faPreferido();
+    final authPref = context.read<AuthProvider>().metodo2faPreferido;
+    final metodoPreferido = (authPref == 'EMAIL' || authPref == 'TOTP')
+        ? authPref
+        : await StorageService.obtenerMetodo2faPreferido();
     if (kIsWeb) {
       if (mounted) {
         setState(() => _metodo2faPreferido = metodoPreferido);
@@ -200,6 +203,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final numIntCtrl = TextEditingController(text: perfil.direccion?.numeroInterior ?? '');
     final cpCtrl = TextEditingController(text: perfil.direccion?.codigoPostal ?? '');
     final ocupacionCtrl = TextEditingController(text: perfil.informacionLaboral?.ocupacion ?? '');
+    final empresaCtrl = TextEditingController(text: perfil.informacionLaboral?.empresa ?? '');
     double? ingresoRangoSeleccionado = RangosSalario.resolverValorParaMonto(
       perfil.informacionLaboral?.ingresoMensual,
     );
@@ -912,6 +916,23 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           labelText: "Ocupación *",
                         ),
                         const SizedBox(height: 12),
+                        TextFormField(
+                          controller: empresaCtrl,
+                          textCapitalization: TextCapitalization.words,
+                          inputFormatters: InputSecurityValidator.textoSeguroFormatters(120),
+                          decoration: const InputDecoration(
+                            labelText: "Empresa / Lugar de trabajo (opcional)",
+                            prefixIcon: Icon(Icons.business_outlined),
+                          ),
+                          validator: (v) => InputSecurityValidator.validarTextoSeguro(
+                            v,
+                            "La empresa",
+                            min: 2,
+                            max: 120,
+                            obligatorio: false,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
                         DropdownButtonFormField<double>(
                           initialValue: ingresoRangoSeleccionado,
                           isExpanded: true,
@@ -979,6 +1000,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                     'informacionLaboral': {
                                       'ingresoMensual': ingresoRangoSeleccionado ?? 0.0,
                                       'ocupacion': InputSecurityValidator.limpiar(ocupacionCtrl.text),
+                                      if (InputSecurityValidator.limpiar(empresaCtrl.text).isNotEmpty)
+                                        'empresa': InputSecurityValidator.limpiar(empresaCtrl.text),
                                     },
                                   };
 
@@ -1597,6 +1620,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                     etiqueta: "Ocupación",
                                     valor: perfil.informacionLaboral!.ocupacion,
                                   ),
+                                  if (perfil.informacionLaboral!.empresa != null &&
+                                      perfil.informacionLaboral!.empresa!.trim().isNotEmpty)
+                                    _PerfilFila(
+                                      etiqueta: "Empresa",
+                                      valor: perfil.informacionLaboral!.empresa!,
+                                    ),
                                   _PerfilFila(
                                     etiqueta: "Rango salarial",
                                     valor: RangosSalario.etiquetaDeMonto(
@@ -1694,22 +1723,34 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                       label: Text("Correo"),
                                     ),
                                   ],
-                                  selected: {_metodo2faPreferido},
-                                  onSelectionChanged: (sel) async {
-                                    final elegido = sel.first;
-                                    setState(() => _metodo2faPreferido = elegido);
-                                    await StorageService.guardarMetodo2faPreferido(elegido);
-                                    if (!context.mounted) return;
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      SnackBar(
-                                        content: Text(
-                                          elegido == 'EMAIL'
-                                              ? "Método 2FA preferido: Código por Correo Electrónico."
-                                              : "Método 2FA preferido: App de Autenticación (TOTP).",
-                                        ),
-                                      ),
-                                    );
-                                  },
+                                  selected: {auth.metodo2faPreferido == 'EMAIL' ? 'EMAIL' : _metodo2faPreferido},
+                                  onSelectionChanged: auth.isLoading
+                                      ? null
+                                      : (sel) async {
+                                          final elegido = sel.first;
+                                          final anterior = _metodo2faPreferido;
+                                          setState(() => _metodo2faPreferido = elegido);
+                                          final ok = await context
+                                              .read<AuthProvider>()
+                                              .actualizarMetodo2faPreferido(elegido);
+                                          if (!context.mounted) return;
+                                          if (!ok) {
+                                            setState(() => _metodo2faPreferido = anterior);
+                                          }
+                                          ScaffoldMessenger.of(context).showSnackBar(
+                                            SnackBar(
+                                              backgroundColor: ok ? AppColors.success : AppColors.danger,
+                                              content: Text(
+                                                ok
+                                                    ? (elegido == 'EMAIL'
+                                                        ? "Método 2FA guardado: Código por Correo Electrónico."
+                                                        : "Método 2FA guardado: App de Autenticación (TOTP).")
+                                                    : (context.read<AuthProvider>().errorMessage ??
+                                                        "No fue posible guardar tu preferencia."),
+                                              ),
+                                            ),
+                                          );
+                                        },
                                 ),
                                 const Divider(height: 18),
                                 Row(

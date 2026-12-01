@@ -35,7 +35,6 @@ class _LoginScreenState extends State<LoginScreen> {
   String _etiquetaBiometria = "Rostro / Biometría";
   bool _autenticandoBiometria = false;
   bool _sesionGuardadaLista = false;
-  String _metodo2faSeleccionado = 'TOTP';
 
   @override
   void initState() {
@@ -44,13 +43,7 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> _cargarEstadoBiometria() async {
-    final metodoGuardado = await StorageService.obtenerMetodo2faPreferido();
-    if (kIsWeb) {
-      if (mounted) {
-        setState(() => _metodo2faSeleccionado = metodoGuardado);
-      }
-      return;
-    }
+    if (kIsWeb) return;
     final disponible = await BiometricService.estaDisponibleEnDispositivo();
     final activa = await StorageService.esBiometriaHabilitada();
     final creds = activa ? await StorageService.obtenerCredencialesBiometricas() : null;
@@ -62,7 +55,6 @@ class _LoginScreenState extends State<LoginScreen> {
 
     if (!mounted) return;
     setState(() {
-      _metodo2faSeleccionado = metodoGuardado;
       _biometriaLista = disponible && activa && creds != null;
       _correoBiometrico = creds?.correo;
       _etiquetaBiometria = etiqueta;
@@ -123,7 +115,6 @@ class _LoginScreenState extends State<LoginScreen> {
       creds.correo,
       creds.password,
       plataforma: ApiConstants.plataformaDetectada,
-      metodo2fa: _metodo2faSeleccionado,
     );
     if (!mounted) return;
     setState(() => _autenticandoBiometria = false);
@@ -183,7 +174,6 @@ class _LoginScreenState extends State<LoginScreen> {
       correoLimpio,
       _passwordController.text,
       plataforma: ApiConstants.plataformaDetectada,
-      metodo2fa: _metodo2faSeleccionado,
     );
 
     if (!mounted) return;
@@ -385,38 +375,6 @@ class _LoginScreenState extends State<LoginScreen> {
                                 ),
                               ),
                             ),
-                          ),
-                          const SizedBox(height: 14),
-                          Text(
-                            "Segundo paso de verificación",
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w600,
-                              color: textSecondary,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          SegmentedButton<String>(
-                            segments: const [
-                              ButtonSegment<String>(
-                                value: 'TOTP',
-                                icon: Icon(Icons.phonelink_lock_rounded, size: 17),
-                                label: Text("App Autenticadora"),
-                              ),
-                              ButtonSegment<String>(
-                                value: 'EMAIL',
-                                icon: Icon(Icons.mark_email_read_outlined, size: 17),
-                                label: Text("Correo"),
-                              ),
-                            ],
-                            selected: {_metodo2faSeleccionado},
-                            onSelectionChanged: (auth.isLoading || _autenticandoBiometria)
-                                ? null
-                                : (sel) {
-                                    final elegido = sel.first;
-                                    setState(() => _metodo2faSeleccionado = elegido);
-                                    StorageService.guardarMetodo2faPreferido(elegido);
-                                  },
                           ),
                           const SizedBox(height: 18),
 

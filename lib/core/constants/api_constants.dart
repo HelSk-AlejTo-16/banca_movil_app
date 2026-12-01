@@ -58,6 +58,7 @@ class ApiConstants {
   static const String clientes = "/clientes";
   static const String clienteMe = "/clientes/me";
   static const String usuarioMe = "/usuarios/me";
+  static const String usuarioMetodo2fa = "/usuarios/me/metodo-2fa";
   static const String usuarioPassword = "/usuarios/me/password";
   static const String usuarioTotpIniciar = "/usuarios/me/totp/iniciar";
   static const String usuarioTotpConfirmar = "/usuarios/me/totp/confirmar";

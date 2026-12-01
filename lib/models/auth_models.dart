@@ -2,20 +2,21 @@ class LoginRequest {
   final String correo;
   final String password;
   final String plataforma;
-  final String metodo2fa;
+  final String? metodo2fa;
 
   LoginRequest({
     required this.correo,
     required this.password,
     this.plataforma = "MOVIL",
-    this.metodo2fa = "TOTP",
+    this.metodo2fa,
   });
 
   Map<String, dynamic> toJson() => {
         'correo': correo,
         'password': password,
         'plataforma': plataforma,
-        'metodo2fa': metodo2fa,
+        if (metodo2fa != null && metodo2fa!.trim().isNotEmpty)
+          'metodo2fa': metodo2fa!.trim(),
       };
 }
 

@@ -79,10 +79,12 @@ class DireccionModel {
 class InformacionLaboralModel {
   final double ingresoMensual;
   final String ocupacion;
+  final String? empresa;
 
   InformacionLaboralModel({
     required this.ingresoMensual,
     required this.ocupacion,
+    this.empresa,
   });
 
   factory InformacionLaboralModel.fromJson(Map<String, dynamic> json) {
@@ -91,12 +93,15 @@ class InformacionLaboralModel {
           ? (json['ingresoMensual'] as num).toDouble()
           : double.tryParse(json['ingresoMensual']?.toString() ?? '0.0') ?? 0.0,
       ocupacion: json['ocupacion']?.toString() ?? '',
+      empresa: json['empresa']?.toString(),
     );
   }
 
   Map<String, dynamic> toJson() => {
         'ingresoMensual': ingresoMensual,
         'ocupacion': ocupacion,
+        if (empresa != null && empresa!.trim().isNotEmpty)
+          'empresa': empresa!.trim(),
       };
 }
 

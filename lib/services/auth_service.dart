@@ -327,6 +327,29 @@ class AuthService {
     }
   }
 
+  Future<GenericResponse<Map<String, dynamic>>> actualizarMetodo2faPreferido(
+    String metodo2fa,
+  ) async {
+    try {
+      final response = await _dio.put(
+        ApiConstants.usuarioMetodo2fa,
+        data: {'metodo2fa': metodo2fa},
+      );
+      return GenericResponse.fromJson(
+        response.data,
+        (datos) => Map<String, dynamic>.from(datos as Map),
+      );
+    } on DioException catch (e) {
+      return GenericResponse(
+        codigo: e.response?.statusCode ?? 500,
+        mensaje: ApiClient.mensajeAmigable(
+          e,
+          accion: "actualizar tu método de verificación",
+        ),
+      );
+    }
+  }
+
   Future<GenericResponse<void>> desactivarMiCuenta() async {
     try {
       final response = await _dio.delete(ApiConstants.clienteMe);

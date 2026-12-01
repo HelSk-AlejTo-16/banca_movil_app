@@ -73,8 +73,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
   bool _coloniasFiltradasPorCp = false;
   Timer? _cpDebounce;
 
-  // Paso 4: Ocupación e ingresos
+  // Paso 4: Ocupación, empresa e ingresos
   final _ocupacionCtrl = TextEditingController();
+  final _empresaCtrl = TextEditingController();
   double? _ingresoMensualSeleccionado;
 
   static const List<String> _estadosCiviles = [
@@ -111,6 +112,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
       _numIntCtrl,
       _cpCtrl,
       _ocupacionCtrl,
+      _empresaCtrl,
     ]) {
       c.dispose();
     }
@@ -498,6 +500,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
       'informacionLaboral': {
         'ingresoMensual': ingreso,
         'ocupacion': InputSecurityValidator.limpiar(_ocupacionCtrl.text),
+        if (InputSecurityValidator.limpiar(_empresaCtrl.text).isNotEmpty)
+          'empresa': InputSecurityValidator.limpiar(_empresaCtrl.text),
       },
     };
 
@@ -1344,6 +1348,23 @@ class _RegisterScreenState extends State<RegisterScreen> {
                         OccupationSelectorField(
                           controller: _ocupacionCtrl,
                           labelText: "Ocupación *",
+                        ),
+                        const SizedBox(height: 12),
+                        TextFormField(
+                          controller: _empresaCtrl,
+                          textCapitalization: TextCapitalization.words,
+                          inputFormatters: InputSecurityValidator.textoSeguroFormatters(120),
+                          decoration: const InputDecoration(
+                            labelText: "Empresa / Lugar de trabajo (opcional)",
+                            prefixIcon: Icon(Icons.business_outlined),
+                          ),
+                          validator: (v) => InputSecurityValidator.validarTextoSeguro(
+                            v,
+                            "La empresa",
+                            min: 2,
+                            max: 120,
+                            obligatorio: false,
+                          ),
                         ),
                         const SizedBox(height: 12),
                         DropdownButtonFormField<double>(
