@@ -453,6 +453,7 @@ class _RechargeScreenState extends State<RechargeScreen> {
     final accent = AppColors.accentOf(context);
     final textPrimary = AppColors.textPrimaryOf(context);
     final textSecondary = AppColors.textSecondaryOf(context);
+    final leyendaServicio = (widget.producto.legend ?? '').trim();
 
     return Scaffold(
       appBar: AppBar(
@@ -538,7 +539,59 @@ class _RechargeScreenState extends State<RechargeScreen> {
                   ],
                 ),
               ),
-              const SizedBox(height: 24),
+              const SizedBox(height: 18),
+
+              if (leyendaServicio.isNotEmpty) ...[
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: AppColors.info.withValues(alpha: 0.10),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                      color: AppColors.info.withValues(alpha: 0.28),
+                    ),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Padding(
+                        padding: EdgeInsets.only(top: 2),
+                        child: Icon(
+                          Icons.info_outline_rounded,
+                          size: 18,
+                          color: AppColors.info,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              "Información del servicio",
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: textPrimary,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              leyendaServicio,
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                height: 1.45,
+                                color: textSecondary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 18),
+              ],
 
               // Campo de Número Celular (10 dígitos exactos)
               TextFormField(
@@ -647,6 +700,7 @@ class _FilaResumen extends StatelessWidget {
   Widget build(BuildContext context) {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
           etiqueta,
@@ -656,12 +710,16 @@ class _FilaResumen extends StatelessWidget {
             fontWeight: esTotal ? FontWeight.bold : FontWeight.normal,
           ),
         ),
-        Text(
-          valor,
-          style: TextStyle(
-            fontSize: esTotal ? 18 : 14,
-            fontWeight: FontWeight.bold,
-            color: esTotal ? AppColors.accentOf(context) : AppColors.textPrimaryOf(context),
+        const SizedBox(width: 12),
+        Flexible(
+          child: Text(
+            valor,
+            textAlign: TextAlign.end,
+            style: TextStyle(
+              fontSize: esTotal ? 18 : 14,
+              fontWeight: FontWeight.bold,
+              color: esTotal ? AppColors.accentOf(context) : AppColors.textPrimaryOf(context),
+            ),
           ),
         ),
       ],

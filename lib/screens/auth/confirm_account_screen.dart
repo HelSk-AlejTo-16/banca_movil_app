@@ -138,7 +138,11 @@ class _ConfirmAccountScreenState extends State<ConfirmAccountScreen> {
     }
 
     setState(() => _verificando = true);
-    final exito = await auth.verificar2fa(codigo, forzarCierre: true);
+    final exito = await auth.verificar2fa(
+      codigo,
+      forzarCierre: true,
+      metodo2fa: 'EMAIL',
+    );
     if (!mounted) return;
     setState(() => _verificando = false);
 
@@ -160,9 +164,13 @@ class _ConfirmAccountScreenState extends State<ConfirmAccountScreen> {
     final auth = context.read<AuthProvider>();
     final bool ok;
     if (auth.ticketTemporal2fa != null) {
-      ok = await auth.reenviar2fa();
+      ok = await auth.reenviar2fa(metodo2fa: 'EMAIL');
     } else {
-      ok = await auth.iniciarSesion(widget.correo, widget.password);
+      ok = await auth.iniciarSesion(
+        widget.correo,
+        widget.password,
+        metodo2fa: 'EMAIL',
+      );
     }
 
     if (!mounted) return;
@@ -195,7 +203,7 @@ class _ConfirmAccountScreenState extends State<ConfirmAccountScreen> {
     final textSecondary = AppColors.textSecondaryOf(context);
     final textMuted = AppColors.textMutedOf(context);
     final borderColor = AppColors.borderOf(context);
-    final tieneTicket = auth.ticketTemporal2fa != null;
+    final tieneTicket = auth.ticketTemporal2fa != null && auth.metodo2fa == 'EMAIL';
     final cargando = auth.isLoading || _verificando;
 
     String? terminacionCuenta;

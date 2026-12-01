@@ -56,6 +56,7 @@ class ApiConstants {
   static const String restablecerPassword = "/auth/password/restablecer";
   static const String logout = "/auth/logout";
   static const String clientes = "/clientes";
+  static const String clienteDisponibilidad = "/clientes/disponibilidad";
   static const String clienteMe = "/clientes/me";
   static const String usuarioMe = "/usuarios/me";
   static const String usuarioMetodo2fa = "/usuarios/me/metodo-2fa";

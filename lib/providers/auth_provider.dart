@@ -127,7 +127,11 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
-  Future<bool> verificar2fa(String codigoOtp, {bool forzarCierre = false}) async {
+  Future<bool> verificar2fa(
+    String codigoOtp, {
+    bool forzarCierre = false,
+    String? metodo2fa,
+  }) async {
     if (_ticketTemporal2fa == null) {
       _errorMessage = "No hay una sesión 2FA en progreso.";
       notifyListeners();
@@ -138,7 +142,8 @@ class AuthProvider extends ChangeNotifier {
     _errorMessage = null;
     notifyListeners();
 
-    final metodoActual = _metodo2fa == 'EMAIL' ? 'EMAIL' : 'TOTP';
+    final metodoSolicitado = (metodo2fa ?? _metodo2fa).trim().toUpperCase();
+    final metodoActual = metodoSolicitado == 'EMAIL' ? 'EMAIL' : 'TOTP';
     final request = Verificar2faRequest(
       ticketTemporal: _ticketTemporal2fa!,
       codigoOtp: codigoOtp.trim(),
@@ -490,6 +495,22 @@ class AuthProvider extends ChangeNotifier {
     _perfil = null;
     _errorMessage = mensaje;
     notifyListeners();
+  }
+
+  Future<Map<String, dynamic>?> verificarDisponibilidadRegistro({
+    String? correo,
+    String? curp,
+    String? rfc,
+  }) async {
+    final response = await _authService.verificarDisponibilidadRegistro(
+      correo: correo,
+      curp: curp,
+      rfc: rfc,
+    );
+    if (response.isSuccess && response.datos != null) {
+      return response.datos;
+    }
+    return null;
   }
 
   Future<GenericResponse<Map<String, dynamic>>> registrarCliente(Map<String, dynamic> datos) async {

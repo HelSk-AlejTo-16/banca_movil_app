@@ -78,6 +78,41 @@ class _RegisterScreenState extends State<RegisterScreen> {
   final _empresaCtrl = TextEditingController();
   double? _ingresoMensualSeleccionado;
 
+  // Focos y validación secuencial (un campo a la vez)
+  final _nombreFocus = FocusNode();
+  final _segundoNombreFocus = FocusNode();
+  final _apellidoPaternoFocus = FocusNode();
+  final _apellidoMaternoFocus = FocusNode();
+  final _curpFocus = FocusNode();
+  final _rfcFocus = FocusNode();
+  final _correoFocus = FocusNode();
+  final _telefonoMovilFocus = FocusNode();
+  final _telefonoAltFocus = FocusNode();
+  final _passwordFocus = FocusNode();
+  final _confirmarPasswordFocus = FocusNode();
+  final _cpFocus = FocusNode();
+  final _calleFocus = FocusNode();
+  final _numExtFocus = FocusNode();
+  final _numIntFocus = FocusNode();
+  final _empresaFocus = FocusNode();
+
+  String? _campoErrorActivo;
+  String? _mensajeErrorActivo;
+
+  // Verificación de disponibilidad en tiempo real
+  Timer? _correoDebounce;
+  bool _verificandoCorreo = false;
+  bool _verificandoPasoServidor = false;
+  String _ultimoCorreoConsultado = '';
+  bool? _correoDisponible;
+  String? _errorCorreoServidor;
+  String? _errorCurpServidor;
+  String? _errorRfcServidor;
+
+  // Paso 5: Revisión paso por paso (1 sección a la vez)
+  int _reviewSubStep = 0;
+  bool _regresarARevision = false;
+
   static const List<String> _estadosCiviles = [
     "Soltero",
     "Casado",
@@ -95,6 +130,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
   @override
   void dispose() {
     _cpDebounce?.cancel();
+    _correoDebounce?.cancel();
     for (final c in [
       _nombreCtrl,
       _segundoNombreCtrl,
@@ -115,6 +151,26 @@ class _RegisterScreenState extends State<RegisterScreen> {
       _empresaCtrl,
     ]) {
       c.dispose();
+    }
+    for (final f in [
+      _nombreFocus,
+      _segundoNombreFocus,
+      _apellidoPaternoFocus,
+      _apellidoMaternoFocus,
+      _curpFocus,
+      _rfcFocus,
+      _correoFocus,
+      _telefonoMovilFocus,
+      _telefonoAltFocus,
+      _passwordFocus,
+      _confirmarPasswordFocus,
+      _cpFocus,
+      _calleFocus,
+      _numExtFocus,
+      _numIntFocus,
+      _empresaFocus,
+    ]) {
+      f.dispose();
     }
     super.dispose();
   }
@@ -150,6 +206,12 @@ class _RegisterScreenState extends State<RegisterScreen> {
     setState(() {
       _curpCtrl.text = curpSugerida;
       _rfcCtrl.text = nuevoRfc;
+      _errorCurpServidor = null;
+      _errorRfcServidor = null;
+      if (_campoErrorActivo == 'curp' || _campoErrorActivo == 'rfc') {
+        _campoErrorActivo = null;
+        _mensajeErrorActivo = null;
+      }
     });
   }
 
@@ -166,7 +228,13 @@ class _RegisterScreenState extends State<RegisterScreen> {
     );
 
     if (seleccionada != null) {
-      setState(() => _fechaNacimiento = seleccionada);
+      setState(() {
+        _fechaNacimiento = seleccionada;
+        if (_campoErrorActivo == 'fechaNacimiento') {
+          _campoErrorActivo = null;
+          _mensajeErrorActivo = null;
+        }
+      });
       _actualizarSugerenciaCurpYRfc();
     }
   }
@@ -415,51 +483,419 @@ class _RegisterScreenState extends State<RegisterScreen> {
     return edad >= 18;
   }
 
-  bool _validarPasoActual(int step) {
+  void _limpiarErrorSiCoincide(String campo) {
+    if (_campoErrorActivo == campo) {
+      setState(() {
+        _campoErrorActivo = null;
+        _mensajeErrorActivo = null;
+      });
+    }
+  }
+
+  String? _errorDe(String campo) {
+    if (campo == 'correo' && _errorCorreoServidor != null) {
+      return _errorCorreoServidor;
+    }
+    if (campo == 'curp' && _errorCurpServidor != null) {
+      return _errorCurpServidor;
+    }
+    if (campo == 'rfc' && _errorRfcServidor != null) {
+      return _errorRfcServidor;
+    }
+    if (_campoErrorActivo == campo) {
+      return _mensajeErrorActivo;
+    }
+    return null;
+  }
+
+  void _marcarErrorUnico(String campo, String mensaje, {FocusNode? focusNode}) {
+    setState(() {
+      _campoErrorActivo = campo;
+      _mensajeErrorActivo = mensaje;
+    });
+    if (focusNode != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && focusNode.canRequestFocus) {
+          focusNode.requestFocus();
+        }
+      });
+    }
+  }
+
+  void _onCorreoChanged(String valor) {
+    _correoDebounce?.cancel();
+    final correoLimpio = valor.trim().toLowerCase();
+
+    setState(() {
+      if (_campoErrorActivo == 'correo') {
+        _campoErrorActivo = null;
+        _mensajeErrorActivo = null;
+      }
+      _errorCorreoServidor = null;
+      _correoDisponible = null;
+      _ultimoCorreoConsultado = '';
+    });
+
+    if (InputSecurityValidator.validarCorreoSeguro(correoLimpio) != null) {
+      return;
+    }
+
+    _correoDebounce = Timer(
+      const Duration(milliseconds: 450),
+      () => _verificarCorreoEnServidor(correoLimpio),
+    );
+  }
+
+  Future<bool?> _verificarCorreoEnServidor(String correoLimpio) async {
+    if (!mounted) return null;
+    setState(() => _verificandoCorreo = true);
+
+    final datos = await context
+        .read<AuthProvider>()
+        .verificarDisponibilidadRegistro(correo: correoLimpio);
+
+    if (!mounted || _correoCtrl.text.trim().toLowerCase() != correoLimpio) {
+      return null;
+    }
+
+    final disponible = datos?['correoDisponible'] as bool?;
+    setState(() {
+      _verificandoCorreo = false;
+      _ultimoCorreoConsultado = correoLimpio;
+      _correoDisponible = disponible;
+      _errorCorreoServidor = disponible == false
+          ? "Este correo electrónico ya está registrado. Usa otro o inicia sesión."
+          : null;
+    });
+    return disponible;
+  }
+
+  Future<bool> _validarPasoActualAsync(int step) async {
+    setState(() {
+      _campoErrorActivo = null;
+      _mensajeErrorActivo = null;
+    });
+
     switch (step) {
       case 0:
-        if (_fechaNacimiento == null) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              backgroundColor: AppColors.danger,
-              content: Text("Selecciona tu fecha de nacimiento."),
-            ),
+        final errNombre = _validarSoloLetras(_nombreCtrl.text, "nombre");
+        if (errNombre != null) {
+          _marcarErrorUnico('nombre', errNombre, focusNode: _nombreFocus);
+          return false;
+        }
+        if (_segundoNombreCtrl.text.trim().isNotEmpty) {
+          final errSeg = _validarSoloLetras(
+            _segundoNombreCtrl.text,
+            "segundo nombre",
+            obligatorio: false,
           );
+          if (errSeg != null) {
+            _marcarErrorUnico('segundoNombre', errSeg, focusNode: _segundoNombreFocus);
+            return false;
+          }
+        }
+        final errPat = _validarSoloLetras(_apellidoPaternoCtrl.text, "apellido paterno");
+        if (errPat != null) {
+          _marcarErrorUnico('apellidoPaterno', errPat, focusNode: _apellidoPaternoFocus);
+          return false;
+        }
+        if (_apellidoMaternoCtrl.text.trim().isNotEmpty) {
+          final errMat = _validarSoloLetras(
+            _apellidoMaternoCtrl.text,
+            "apellido materno",
+            obligatorio: false,
+          );
+          if (errMat != null) {
+            _marcarErrorUnico('apellidoMaterno', errMat, focusNode: _apellidoMaternoFocus);
+            return false;
+          }
+        }
+        if (_fechaNacimiento == null) {
+          _marcarErrorUnico('fechaNacimiento', "Selecciona tu fecha de nacimiento.");
           return false;
         }
         if (!_esMayorDeEdad(_fechaNacimiento!)) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              backgroundColor: AppColors.danger,
-              content: Text("Debes ser mayor de 18 años para abrir una cuenta."),
-            ),
+          _marcarErrorUnico(
+            'fechaNacimiento',
+            "Debes ser mayor de 18 años para abrir una cuenta.",
           );
           return false;
         }
-        return _step1Key.currentState?.validate() ?? false;
+        final errCurp = CurpRfcValidator.validarCurp(
+          _curpCtrl.text,
+          _fechaNacimiento,
+          _sexo,
+        );
+        if (errCurp != null) {
+          _marcarErrorUnico('curp', errCurp, focusNode: _curpFocus);
+          return false;
+        }
+        final errRfc = CurpRfcValidator.validarRfc(_rfcCtrl.text, _fechaNacimiento);
+        if (errRfc != null) {
+          _marcarErrorUnico('rfc', errRfc, focusNode: _rfcFocus);
+          return false;
+        }
+
+        // Validación en BD de CURP y RFC antes de avanzar
+        setState(() => _verificandoPasoServidor = true);
+        final dispPaso1 = await context
+            .read<AuthProvider>()
+            .verificarDisponibilidadRegistro(
+              curp: _curpCtrl.text.trim().toUpperCase(),
+              rfc: _rfcCtrl.text.trim().toUpperCase(),
+            );
+        if (!mounted) return false;
+        setState(() => _verificandoPasoServidor = false);
+
+        if (dispPaso1 != null) {
+          if (dispPaso1['curpDisponible'] == false) {
+            setState(() {
+              _errorCurpServidor = "Esta CURP ya se encuentra registrada en otra cuenta.";
+            });
+            _marcarErrorUnico(
+              'curp',
+              "Esta CURP ya se encuentra registrada en otra cuenta.",
+              focusNode: _curpFocus,
+            );
+            return false;
+          }
+          if (dispPaso1['rfcDisponible'] == false) {
+            setState(() {
+              _errorRfcServidor = "Este RFC ya se encuentra registrado en otra cuenta.";
+            });
+            _marcarErrorUnico(
+              'rfc',
+              "Este RFC ya se encuentra registrado en otra cuenta.",
+              focusNode: _rfcFocus,
+            );
+            return false;
+          }
+        }
+        return true;
+
       case 1:
-        return _step2Key.currentState?.validate() ?? false;
+        final correoLimpio = _correoCtrl.text.trim().toLowerCase();
+        final errCorreo = InputSecurityValidator.validarCorreoSeguro(correoLimpio);
+        if (errCorreo != null) {
+          _marcarErrorUnico('correo', errCorreo, focusNode: _correoFocus);
+          return false;
+        }
+        if (_ultimoCorreoConsultado != correoLimpio || _correoDisponible == null) {
+          setState(() => _verificandoPasoServidor = true);
+          await _verificarCorreoEnServidor(correoLimpio);
+          if (!mounted) return false;
+          setState(() => _verificandoPasoServidor = false);
+        }
+        if (_correoDisponible == false) {
+          _marcarErrorUnico(
+            'correo',
+            "Este correo electrónico ya está registrado. Usa otro o inicia sesión.",
+            focusNode: _correoFocus,
+          );
+          return false;
+        }
+
+        final telMovil = _telefonoMovilCtrl.text.trim();
+        if (!RegExp(r'^\d{10}$').hasMatch(telMovil)) {
+          _marcarErrorUnico(
+            'telefonoMovil',
+            "Debe contener exactamente 10 dígitos.",
+            focusNode: _telefonoMovilFocus,
+          );
+          return false;
+        }
+
+        final telAlt = _telefonoAltCtrl.text.trim();
+        if (telAlt.isNotEmpty && !RegExp(r'^\d{10}$').hasMatch(telAlt)) {
+          _marcarErrorUnico(
+            'telefonoAlt',
+            "Si se ingresa, debe tener 10 dígitos.",
+            focusNode: _telefonoAltFocus,
+          );
+          return false;
+        }
+
+        final pass = _passwordCtrl.text;
+        if (pass.isEmpty) {
+          _marcarErrorUnico(
+            'password',
+            "La contraseña es obligatoria.",
+            focusNode: _passwordFocus,
+          );
+          return false;
+        }
+        final falt = CurpRfcValidator.obtenerRequisitosPasswordFaltantes(pass);
+        if (falt.isNotEmpty) {
+          _marcarErrorUnico(
+            'password',
+            "Falta: ${falt.join(', ')}",
+            focusNode: _passwordFocus,
+          );
+          return false;
+        }
+
+        if (_confirmarPasswordCtrl.text != pass) {
+          _marcarErrorUnico(
+            'confirmarPassword',
+            "Las contraseñas no coinciden.",
+            focusNode: _confirmarPasswordFocus,
+          );
+          return false;
+        }
+        return true;
+
       case 2:
-        return _step3Key.currentState?.validate() ?? false;
+        if (_paisSeleccionado.trim().isEmpty) {
+          _marcarErrorUnico('pais', "Selecciona un país.");
+          return false;
+        }
+        final esMx = MexicoLocations.esPaisMexico(_paisSeleccionado, iso2: _paisIso2);
+        final errCp = InputSecurityValidator.validarCodigoPostal(_cpCtrl.text, esMexico: esMx);
+        if (errCp != null) {
+          _marcarErrorUnico('cp', errCp, focusNode: _cpFocus);
+          return false;
+        }
+        final errEstado = InputSecurityValidator.validarTextoSeguro(
+          _estadoDomicilio,
+          "El estado",
+          max: 100,
+        );
+        if (errEstado != null) {
+          _marcarErrorUnico('estado', errEstado);
+          return false;
+        }
+        final errMun = InputSecurityValidator.validarTextoSeguro(
+          _municipioSeleccionado,
+          esMx ? "El municipio" : "La ciudad",
+          max: 100,
+        );
+        if (errMun != null) {
+          _marcarErrorUnico('municipio', errMun);
+          return false;
+        }
+        final errCol = InputSecurityValidator.validarTextoSeguro(
+          _coloniaSeleccionada,
+          "La colonia",
+          max: 100,
+        );
+        if (errCol != null) {
+          _marcarErrorUnico('colonia', errCol);
+          return false;
+        }
+        final errCalle = InputSecurityValidator.validarTextoSeguro(
+          _calleCtrl.text,
+          "La calle",
+          max: 100,
+        );
+        if (errCalle != null) {
+          _marcarErrorUnico('calle', errCalle, focusNode: _calleFocus);
+          return false;
+        }
+        final errExt = InputSecurityValidator.validarNumeroDomicilio(
+          _numExtCtrl.text,
+          "El No. Exterior",
+        );
+        if (errExt != null) {
+          _marcarErrorUnico('numExt', errExt, focusNode: _numExtFocus);
+          return false;
+        }
+        if (_numIntCtrl.text.trim().isNotEmpty) {
+          final errInt = InputSecurityValidator.validarNumeroDomicilio(
+            _numIntCtrl.text,
+            "El No. Interior",
+            obligatorio: false,
+          );
+          if (errInt != null) {
+            _marcarErrorUnico('numInt', errInt, focusNode: _numIntFocus);
+            return false;
+          }
+        }
+        return true;
+
       case 3:
-        return _step4Key.currentState?.validate() ?? false;
+        if (_ocupacionCtrl.text.trim().isEmpty) {
+          _marcarErrorUnico('ocupacion', "Selecciona tu ocupación.");
+          return false;
+        }
+        final errOcup = InputSecurityValidator.validarTextoSeguro(
+          _ocupacionCtrl.text,
+          "La ocupación",
+          max: 100,
+        );
+        if (errOcup != null) {
+          _marcarErrorUnico('ocupacion', errOcup);
+          return false;
+        }
+        if (_empresaCtrl.text.trim().isNotEmpty) {
+          final errEmp = InputSecurityValidator.validarTextoSeguro(
+            _empresaCtrl.text,
+            "La empresa",
+            min: 2,
+            max: 120,
+            obligatorio: false,
+          );
+          if (errEmp != null) {
+            _marcarErrorUnico('empresa', errEmp, focusNode: _empresaFocus);
+            return false;
+          }
+        }
+        if (_ingresoMensualSeleccionado == null) {
+          _marcarErrorUnico('ingresoMensual', "Selecciona un rango salarial.");
+          return false;
+        }
+        return true;
+
       default:
         return false;
     }
   }
 
-  void _onStepContinue() {
-    if (!_validarPasoActual(_currentStep)) return;
-    if (_currentStep < 3) {
-      setState(() => _currentStep++);
+  Future<void> _onStepContinue() async {
+    if (_verificandoPasoServidor) return;
+
+    if (_currentStep < 4) {
+      final valido = await _validarPasoActualAsync(_currentStep);
+      if (!mounted || !valido) return;
+
+      if (_regresarARevision) {
+        setState(() {
+          _currentStep = 4;
+          _regresarARevision = false;
+        });
+      } else if (_currentStep == 3) {
+        setState(() {
+          _currentStep = 4;
+          _reviewSubStep = 0;
+        });
+      } else {
+        setState(() => _currentStep++);
+      }
+      return;
+    }
+
+    if (_reviewSubStep < 3) {
+      setState(() => _reviewSubStep++);
     } else {
-      _enviarRegistro();
+      await _enviarRegistro();
     }
   }
 
   void _onStepCancel() {
+    if (_currentStep == 4) {
+      if (_reviewSubStep > 0) {
+        setState(() => _reviewSubStep--);
+      } else {
+        setState(() => _currentStep = 3);
+      }
+      return;
+    }
     if (_currentStep > 0) {
-      setState(() => _currentStep--);
+      setState(() {
+        _campoErrorActivo = null;
+        _mensajeErrorActivo = null;
+        _regresarARevision = false;
+        _currentStep--;
+      });
     } else {
       Navigator.of(context).pop();
     }
@@ -524,7 +960,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
       final password = _passwordCtrl.text;
 
       // Solicitar el envío de la clave de 6 dígitos por correo para confirmar la cuenta
-      await auth.iniciarSesion(correo, password);
+      await auth.iniciarSesion(correo, password, metodo2fa: 'EMAIL');
       if (!mounted) return;
 
       final confirmada = await Navigator.of(context).push<bool>(
@@ -721,23 +1157,54 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 child: Stepper(
                   type: StepperType.vertical,
                   currentStep: _currentStep,
-                  onStepContinue: auth.isLoading ? null : _onStepContinue,
-                  onStepCancel: auth.isLoading ? null : _onStepCancel,
+                  onStepContinue: (auth.isLoading || _verificandoPasoServidor) ? null : _onStepContinue,
+                  onStepCancel: (auth.isLoading || _verificandoPasoServidor) ? null : _onStepCancel,
                   onStepTapped: (step) {
+                    if (auth.isLoading || _verificandoPasoServidor) return;
                     if (step < _currentStep) {
-                      setState(() => _currentStep = step);
+                      setState(() {
+                        _campoErrorActivo = null;
+                        _mensajeErrorActivo = null;
+                        _regresarARevision = false;
+                        _currentStep = step;
+                      });
                     }
                   },
                   controlsBuilder: (context, details) {
-                    final esUltimo = _currentStep == 3;
+                    final enRevision = _currentStep == 4;
+                    final esUltimoPasoFinal = enRevision && _reviewSubStep == 3;
+                    final ocupado = auth.isLoading || _verificandoPasoServidor;
+
+                    final String textoPrincipal;
+                    if (enRevision) {
+                      textoPrincipal = esUltimoPasoFinal
+                          ? "Confirmar y Crear Cuenta"
+                          : "Todo correcto, siguiente (${_reviewSubStep + 2}/4)";
+                    } else if (_regresarARevision) {
+                      textoPrincipal = "Guardar y Volver a Revisión";
+                    } else if (_currentStep == 3) {
+                      textoPrincipal = "Revisar Datos";
+                    } else {
+                      textoPrincipal = "Continuar";
+                    }
+
+                    final String textoSecundario;
+                    if (_currentStep == 0) {
+                      textoSecundario = "Cancelar";
+                    } else if (enRevision && _reviewSubStep > 0) {
+                      textoSecundario = "Anterior ($_reviewSubStep/4)";
+                    } else {
+                      textoSecundario = "Atrás";
+                    }
+
                     return Padding(
                       padding: const EdgeInsets.only(top: 18),
                       child: Row(
                         children: [
                           Expanded(
                             child: ElevatedButton(
-                              onPressed: auth.isLoading ? null : details.onStepContinue,
-                              child: auth.isLoading && esUltimo
+                              onPressed: ocupado ? null : details.onStepContinue,
+                              child: ocupado
                                   ? SizedBox(
                                       width: 20,
                                       height: 20,
@@ -748,13 +1215,13 @@ class _RegisterScreenState extends State<RegisterScreen> {
                                         strokeWidth: 2,
                                       ),
                                     )
-                                  : Text(esUltimo ? "Finalizar Registro" : "Continuar"),
+                                  : Text(textoPrincipal),
                             ),
                           ),
                           const SizedBox(width: 12),
                           OutlinedButton(
-                            onPressed: auth.isLoading ? null : details.onStepCancel,
-                            child: Text(_currentStep == 0 ? "Cancelar" : "Atrás"),
+                            onPressed: ocupado ? null : details.onStepCancel,
+                            child: Text(textoSecundario),
                           ),
                         ],
                       ),
@@ -769,66 +1236,88 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   state: _currentStep > 0 ? StepState.complete : StepState.indexed,
                   content: Form(
                     key: _step1Key,
-                    autovalidateMode: AutovalidateMode.onUserInteraction,
+                    autovalidateMode: AutovalidateMode.disabled,
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         const SizedBox(height: 6),
                         TextFormField(
                           controller: _nombreCtrl,
+                          focusNode: _nombreFocus,
                           textCapitalization: TextCapitalization.words,
                           inputFormatters: InputSecurityValidator.soloLetrasFormatters(50),
-                          onChanged: (_) => _actualizarSugerenciaCurpYRfc(),
-                          decoration: const InputDecoration(
+                          onChanged: (_) {
+                            _limpiarErrorSiCoincide('nombre');
+                            _actualizarSugerenciaCurpYRfc();
+                          },
+                          decoration: InputDecoration(
                             labelText: "Nombre *",
-                            prefixIcon: Icon(Icons.person_outline),
+                            prefixIcon: const Icon(Icons.person_outline),
+                            errorText: _errorDe('nombre'),
+                            errorMaxLines: 2,
                           ),
-                          validator: (v) => _validarSoloLetras(v, "nombre"),
                         ),
                         const SizedBox(height: 12),
                         TextFormField(
                           controller: _segundoNombreCtrl,
+                          focusNode: _segundoNombreFocus,
                           textCapitalization: TextCapitalization.words,
                           inputFormatters: InputSecurityValidator.soloLetrasFormatters(50),
-                          onChanged: (_) => _actualizarSugerenciaCurpYRfc(),
-                          decoration: const InputDecoration(
+                          onChanged: (_) {
+                            _limpiarErrorSiCoincide('segundoNombre');
+                            _actualizarSugerenciaCurpYRfc();
+                          },
+                          decoration: InputDecoration(
                             labelText: "Segundo Nombre (opcional)",
-                            prefixIcon: Icon(Icons.person_outline),
+                            prefixIcon: const Icon(Icons.person_outline),
+                            errorText: _errorDe('segundoNombre'),
+                            errorMaxLines: 2,
                           ),
-                          validator: (v) => _validarSoloLetras(v, "segundo nombre", obligatorio: false),
                         ),
                         const SizedBox(height: 12),
                         TextFormField(
                           controller: _apellidoPaternoCtrl,
+                          focusNode: _apellidoPaternoFocus,
                           textCapitalization: TextCapitalization.words,
                           inputFormatters: InputSecurityValidator.soloLetrasFormatters(50),
-                          onChanged: (_) => _actualizarSugerenciaCurpYRfc(),
-                          decoration: const InputDecoration(
+                          onChanged: (_) {
+                            _limpiarErrorSiCoincide('apellidoPaterno');
+                            _actualizarSugerenciaCurpYRfc();
+                          },
+                          decoration: InputDecoration(
                             labelText: "Apellido Paterno *",
-                            prefixIcon: Icon(Icons.badge_outlined),
+                            prefixIcon: const Icon(Icons.badge_outlined),
+                            errorText: _errorDe('apellidoPaterno'),
+                            errorMaxLines: 2,
                           ),
-                          validator: (v) => _validarSoloLetras(v, "apellido paterno"),
                         ),
                         const SizedBox(height: 12),
                         TextFormField(
                           controller: _apellidoMaternoCtrl,
+                          focusNode: _apellidoMaternoFocus,
                           textCapitalization: TextCapitalization.words,
                           inputFormatters: InputSecurityValidator.soloLetrasFormatters(50),
-                          onChanged: (_) => _actualizarSugerenciaCurpYRfc(),
-                          decoration: const InputDecoration(
+                          onChanged: (_) {
+                            _limpiarErrorSiCoincide('apellidoMaterno');
+                            _actualizarSugerenciaCurpYRfc();
+                          },
+                          decoration: InputDecoration(
                             labelText: "Apellido Materno (opcional)",
-                            prefixIcon: Icon(Icons.badge_outlined),
+                            prefixIcon: const Icon(Icons.badge_outlined),
+                            errorText: _errorDe('apellidoMaterno'),
+                            errorMaxLines: 2,
                           ),
-                          validator: (v) => _validarSoloLetras(v, "apellido materno", obligatorio: false),
                         ),
                         const SizedBox(height: 12),
                         InkWell(
                           onTap: _seleccionarFechaNacimiento,
                           borderRadius: BorderRadius.circular(12),
                           child: InputDecorator(
-                            decoration: const InputDecoration(
+                            decoration: InputDecoration(
                               labelText: "Fecha de Nacimiento * (Mayor de 18 años)",
-                              prefixIcon: Icon(Icons.cake_outlined),
+                              prefixIcon: const Icon(Icons.cake_outlined),
+                              errorText: _errorDe('fechaNacimiento'),
+                              errorMaxLines: 2,
                             ),
                             child: Text(
                               _fechaNacimiento != null
@@ -916,43 +1405,51 @@ class _RegisterScreenState extends State<RegisterScreen> {
                         const SizedBox(height: 12),
                         TextFormField(
                           controller: _curpCtrl,
+                          focusNode: _curpFocus,
                           textCapitalization: TextCapitalization.characters,
                           maxLength: 18,
                           autocorrect: false,
                           enableSuggestions: false,
                           inputFormatters: InputSecurityValidator.alnumFiscalFormatters(18),
-                          decoration: const InputDecoration(
+                          onChanged: (_) {
+                            setState(() => _errorCurpServidor = null);
+                            _limpiarErrorSiCoincide('curp');
+                          },
+                          decoration: InputDecoration(
                             labelText: "CURP * (18 caracteres)",
                             helperText:
                                 "Sugerida según tus datos; verifícala o ajústala con tu constancia RENAPO.",
                             helperMaxLines: 2,
-                            prefixIcon: Icon(Icons.fingerprint_rounded),
+                            prefixIcon: const Icon(Icons.fingerprint_rounded),
                             counterText: "",
-                          ),
-                          validator: (v) => CurpRfcValidator.validarCurp(
-                            v,
-                            _fechaNacimiento,
-                            _sexo,
+                            errorText: _errorDe('curp'),
+                            errorMaxLines: 2,
                           ),
                         ),
                         const SizedBox(height: 12),
                         TextFormField(
                           controller: _rfcCtrl,
+                          focusNode: _rfcFocus,
                           textCapitalization: TextCapitalization.characters,
                           maxLength: 13,
                           autocorrect: false,
                           enableSuggestions: false,
                           inputFormatters: InputSecurityValidator.alnumFiscalFormatters(13),
-                          decoration: const InputDecoration(
+                          onChanged: (_) {
+                            setState(() => _errorRfcServidor = null);
+                            _limpiarErrorSiCoincide('rfc');
+                          },
+                          decoration: InputDecoration(
                             labelText: "RFC * (12 o 13 caracteres)",
                             hintText: "Ej. RAMC980515XXX",
                             helperText:
                                 "Se precalculan los primeros 10 caracteres; completa los 3 dígitos de tu homoclave del SAT.",
                             helperMaxLines: 2,
-                            prefixIcon: Icon(Icons.assignment_ind_outlined),
+                            prefixIcon: const Icon(Icons.assignment_ind_outlined),
                             counterText: "",
+                            errorText: _errorDe('rfc'),
+                            errorMaxLines: 2,
                           ),
-                          validator: (v) => CurpRfcValidator.validarRfc(v, _fechaNacimiento),
                         ),
                       ],
                     ),
@@ -967,64 +1464,87 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   state: _currentStep > 1 ? StepState.complete : StepState.indexed,
                   content: Form(
                     key: _step2Key,
-                    autovalidateMode: AutovalidateMode.onUserInteraction,
+                    autovalidateMode: AutovalidateMode.disabled,
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         const SizedBox(height: 6),
                         TextFormField(
                           controller: _correoCtrl,
+                          focusNode: _correoFocus,
                           keyboardType: TextInputType.emailAddress,
                           autocorrect: false,
                           enableSuggestions: false,
                           inputFormatters: InputSecurityValidator.emailFormatters,
-                          decoration: const InputDecoration(
+                          onChanged: _onCorreoChanged,
+                          decoration: InputDecoration(
                             labelText: "Correo Electrónico *",
-                            prefixIcon: Icon(Icons.email_outlined),
+                            prefixIcon: const Icon(Icons.email_outlined),
+                            errorText: _errorDe('correo'),
+                            errorMaxLines: 2,
+                            helperText: _verificandoCorreo
+                                ? "Verificando si el correo ya está registrado..."
+                                : (_correoDisponible == true
+                                    ? "Correo disponible para registro."
+                                    : null),
+                            suffixIcon: _verificandoCorreo
+                                ? const Padding(
+                                    padding: EdgeInsets.all(12),
+                                    child: SizedBox(
+                                      width: 18,
+                                      height: 18,
+                                      child: CircularProgressIndicator(strokeWidth: 2),
+                                    ),
+                                  )
+                                : (_correoDisponible == false
+                                    ? const Icon(
+                                        Icons.error_outline_rounded,
+                                        color: AppColors.danger,
+                                      )
+                                    : (_correoDisponible == true
+                                        ? const Icon(
+                                            Icons.check_circle_rounded,
+                                            color: AppColors.success,
+                                          )
+                                        : null)),
                           ),
-                          validator: InputSecurityValidator.validarCorreoSeguro,
                         ),
                         const SizedBox(height: 12),
                         TextFormField(
                           controller: _telefonoMovilCtrl,
+                          focusNode: _telefonoMovilFocus,
                           keyboardType: TextInputType.phone,
                           maxLength: 10,
                           inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                          decoration: const InputDecoration(
+                          onChanged: (_) => _limpiarErrorSiCoincide('telefonoMovil'),
+                          decoration: InputDecoration(
                             labelText: "Teléfono Móvil * (10 dígitos)",
-                            prefixIcon: Icon(Icons.phone_android_rounded),
+                            prefixIcon: const Icon(Icons.phone_android_rounded),
                             counterText: "",
+                            errorText: _errorDe('telefonoMovil'),
+                            errorMaxLines: 2,
                           ),
-                          validator: (v) {
-                            if (v == null || !RegExp(r'^\d{10}$').hasMatch(v.trim())) {
-                              return "Debe contener exactamente 10 dígitos";
-                            }
-                            return null;
-                          },
                         ),
                         const SizedBox(height: 12),
                         TextFormField(
                           controller: _telefonoAltCtrl,
+                          focusNode: _telefonoAltFocus,
                           keyboardType: TextInputType.phone,
                           maxLength: 10,
                           inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                          decoration: const InputDecoration(
+                          onChanged: (_) => _limpiarErrorSiCoincide('telefonoAlt'),
+                          decoration: InputDecoration(
                             labelText: "Teléfono Alternativo (opcional, 10 dígitos)",
-                            prefixIcon: Icon(Icons.phone_outlined),
+                            prefixIcon: const Icon(Icons.phone_outlined),
                             counterText: "",
+                            errorText: _errorDe('telefonoAlt'),
+                            errorMaxLines: 2,
                           ),
-                          validator: (v) {
-                            final t = v?.trim() ?? '';
-                            if (t.isEmpty) return null;
-                            if (!RegExp(r'^\d{10}$').hasMatch(t)) {
-                              return "Si se ingresa, debe tener 10 dígitos";
-                            }
-                            return null;
-                          },
                         ),
                         const SizedBox(height: 12),
                         TextFormField(
                           controller: _passwordCtrl,
+                          focusNode: _passwordFocus,
                           obscureText: _obscurePass,
                           autocorrect: false,
                           enableSuggestions: false,
@@ -1032,24 +1552,21 @@ class _RegisterScreenState extends State<RegisterScreen> {
                           inputFormatters: [
                             FilteringTextInputFormatter.deny(RegExp(r'[\x00-\x1F\x7F]')),
                           ],
-                          onChanged: (_) => setState(() {}),
+                          onChanged: (_) {
+                            _limpiarErrorSiCoincide('password');
+                            setState(() {});
+                          },
                           decoration: InputDecoration(
                             labelText: "Contraseña Bancaria * (8 a 12 caracteres)",
                             counterText: "",
                             prefixIcon: const Icon(Icons.lock_outline),
+                            errorText: _errorDe('password'),
+                            errorMaxLines: 2,
                             suffixIcon: IconButton(
                               icon: Icon(_obscurePass ? Icons.visibility_off : Icons.visibility),
                               onPressed: () => setState(() => _obscurePass = !_obscurePass),
                             ),
                           ),
-                          validator: (v) {
-                            if (v == null || v.isEmpty) return "La contraseña es obligatoria";
-                            final falt = CurpRfcValidator.obtenerRequisitosPasswordFaltantes(v);
-                            if (falt.isNotEmpty) {
-                              return "Falta: ${falt.join(', ')}";
-                            }
-                            return null;
-                          },
                         ),
                         const SizedBox(height: 10),
                         _IndicadoresPassword(
@@ -1059,6 +1576,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                         const SizedBox(height: 12),
                         TextFormField(
                           controller: _confirmarPasswordCtrl,
+                          focusNode: _confirmarPasswordFocus,
                           obscureText: _obscureConfirm,
                           autocorrect: false,
                           enableSuggestions: false,
@@ -1066,21 +1584,18 @@ class _RegisterScreenState extends State<RegisterScreen> {
                           inputFormatters: [
                             FilteringTextInputFormatter.deny(RegExp(r'[\x00-\x1F\x7F]')),
                           ],
+                          onChanged: (_) => _limpiarErrorSiCoincide('confirmarPassword'),
                           decoration: InputDecoration(
                             labelText: "Confirmar Contraseña *",
                             counterText: "",
                             prefixIcon: const Icon(Icons.lock_reset_rounded),
+                            errorText: _errorDe('confirmarPassword'),
+                            errorMaxLines: 2,
                             suffixIcon: IconButton(
                               icon: Icon(_obscureConfirm ? Icons.visibility_off : Icons.visibility),
                               onPressed: () => setState(() => _obscureConfirm = !_obscureConfirm),
                             ),
                           ),
-                          validator: (v) {
-                            if (v != _passwordCtrl.text) {
-                              return "Las contraseñas no coinciden";
-                            }
-                            return null;
-                          },
                         ),
                       ],
                     ),
@@ -1095,7 +1610,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   state: _currentStep > 2 ? StepState.complete : StepState.indexed,
                   content: Form(
                     key: _step3Key,
-                    autovalidateMode: AutovalidateMode.onUserInteraction,
+                    autovalidateMode: AutovalidateMode.disabled,
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
@@ -1110,10 +1625,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
                           prefixIcon: Icons.public_rounded,
                           isLoading: _cargandoPaises,
                           helperText: "${paisesDisponibles.length} países disponibles vía API",
-                          validator: (v) => (v == null || v.trim().isEmpty)
-                              ? "Selecciona un país"
-                              : null,
+                          errorText: _errorDe('pais'),
                           onSelected: (v) {
+                            _limpiarErrorSiCoincide('pais');
                             final opt = MexicoLocations.resolverPaisOption(v);
                             _cpDebounce?.cancel();
                             setState(() {
@@ -1135,6 +1649,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                         TextFormField(
                           key: ValueKey('reg_cp_$_paisIso2'),
                           controller: _cpCtrl,
+                          focusNode: _cpFocus,
                           keyboardType: esMexicoDomicilio
                               ? TextInputType.number
                               : TextInputType.text,
@@ -1144,10 +1659,15 @@ class _RegisterScreenState extends State<RegisterScreen> {
                           inputFormatters: InputSecurityValidator.codigoPostalFormatters(
                             esMexico: esMexicoDomicilio,
                           ),
-                          onChanged: _onCodigoPostalChanged,
+                          onChanged: (valor) {
+                            _limpiarErrorSiCoincide('cp');
+                            _onCodigoPostalChanged(valor);
+                          },
                           decoration: InputDecoration(
                             labelText: "Código Postal (C.P.) *",
                             prefixIcon: const Icon(Icons.markunread_mailbox_outlined),
+                            errorText: _errorDe('cp'),
+                            errorMaxLines: 2,
                             helperText: esMexicoDomicilio
                                 ? "Al ingresar los 5 dígitos se detectan Estado, Municipio y Colonias."
                                 : "Ingresa el código postal (3 a 12 caracteres, ej. 90210, M5V 3L9, 28001).",
@@ -1177,10 +1697,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
                                         },
                                       ),
                           ),
-                          validator: (v) => InputSecurityValidator.validarCodigoPostal(
-                            v,
-                            esMexico: esMexicoDomicilio,
-                          ),
                         ),
                         const SizedBox(height: 12),
                         SearchableCatalogField(
@@ -1198,15 +1714,12 @@ class _RegisterScreenState extends State<RegisterScreen> {
                           isLoading: _cargandoEstados,
                           allowCustom: estadosDisponibles.isEmpty,
                           emptyMessage: "Este país no tiene subdivisiones registradas en el catálogo",
+                          errorText: _errorDe('estado'),
                           helperText: _cargandoEstados
                               ? "Cargando estados de $_paisSeleccionado desde la API..."
                               : "${estadosDisponibles.length} estados/provincias disponibles",
-                          validator: (v) => InputSecurityValidator.validarTextoSeguro(
-                            v,
-                            "El estado",
-                            max: 100,
-                          ),
                           onSelected: (v) {
+                            _limpiarErrorSiCoincide('estado');
                             setState(() {
                               _estadoDomicilio = v;
                               _coloniasFiltradasPorCp = false;
@@ -1236,15 +1749,12 @@ class _RegisterScreenState extends State<RegisterScreen> {
                           isLoading: _cargandoMunicipios,
                           allowCustom: true,
                           emptyMessage: "Sin ciudades registradas para esta región",
+                          errorText: _errorDe('municipio'),
                           helperText: _cargandoMunicipios
                               ? "Cargando ciudades de $_estadoDomicilio desde la API..."
                               : "${municipiosDisponibles.length} ciudades disponibles en $_estadoDomicilio",
-                          validator: (v) => InputSecurityValidator.validarTextoSeguro(
-                            v,
-                            esMexicoDomicilio ? "El municipio" : "La ciudad",
-                            max: 100,
-                          ),
                           onSelected: (v) {
+                            _limpiarErrorSiCoincide('municipio');
                             setState(() {
                               _municipioSeleccionado = v;
                               _coloniasFiltradasPorCp = false;
@@ -1276,6 +1786,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                           emptyMessage: esMexicoDomicilio
                               ? "No se encontraron colonias"
                               : "Escribe tu colonia, barrio o localidad arriba",
+                          errorText: _errorDe('colonia'),
                           helperText: _cargandoColonias
                               ? "Cargando colonias desde la API..."
                               : _coloniasFiltradasPorCp
@@ -1283,22 +1794,22 @@ class _RegisterScreenState extends State<RegisterScreen> {
                                   : coloniasDisponibles.isNotEmpty
                                       ? "${coloniasDisponibles.length} colonias disponibles"
                                       : "Toca para escribir tu colonia, barrio o sector",
-                          validator: (v) => InputSecurityValidator.validarTextoSeguro(
-                            v,
-                            "La colonia",
-                            max: 100,
-                          ),
                           onSelected: (v) {
+                            _limpiarErrorSiCoincide('colonia');
                             setState(() => _coloniaSeleccionada = v);
                           },
                         ),
                         const SizedBox(height: 12),
                         TextFormField(
                           controller: _calleCtrl,
+                          focusNode: _calleFocus,
                           inputFormatters: InputSecurityValidator.textoSeguroFormatters(100),
-                          decoration: const InputDecoration(labelText: "Calle *"),
-                          validator: (v) =>
-                              InputSecurityValidator.validarTextoSeguro(v, "La calle", max: 100),
+                          onChanged: (_) => _limpiarErrorSiCoincide('calle'),
+                          decoration: InputDecoration(
+                            labelText: "Calle *",
+                            errorText: _errorDe('calle'),
+                            errorMaxLines: 2,
+                          ),
                         ),
                         const SizedBox(height: 12),
                         Row(
@@ -1306,22 +1817,27 @@ class _RegisterScreenState extends State<RegisterScreen> {
                             Expanded(
                               child: TextFormField(
                                 controller: _numExtCtrl,
+                                focusNode: _numExtFocus,
                                 inputFormatters: InputSecurityValidator.numeroDomicilioFormatters,
-                                decoration: const InputDecoration(labelText: "No. Exterior *"),
-                                validator: (v) =>
-                                    InputSecurityValidator.validarNumeroDomicilio(v, "El No. Exterior"),
+                                onChanged: (_) => _limpiarErrorSiCoincide('numExt'),
+                                decoration: InputDecoration(
+                                  labelText: "No. Exterior *",
+                                  errorText: _errorDe('numExt'),
+                                  errorMaxLines: 2,
+                                ),
                               ),
                             ),
                             const SizedBox(width: 12),
                             Expanded(
                               child: TextFormField(
                                 controller: _numIntCtrl,
+                                focusNode: _numIntFocus,
                                 inputFormatters: InputSecurityValidator.numeroDomicilioFormatters,
-                                decoration: const InputDecoration(labelText: "No. Interior (opc.)"),
-                                validator: (v) => InputSecurityValidator.validarNumeroDomicilio(
-                                  v,
-                                  "El No. Interior",
-                                  obligatorio: false,
+                                onChanged: (_) => _limpiarErrorSiCoincide('numInt'),
+                                decoration: InputDecoration(
+                                  labelText: "No. Interior (opc.)",
+                                  errorText: _errorDe('numInt'),
+                                  errorMaxLines: 2,
                                 ),
                               ),
                             ),
@@ -1337,10 +1853,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   title: const Text("Ocupación"),
                   subtitle: const Text("Ocupación e ingresos mensuales"),
                   isActive: _currentStep >= 3,
-                  state: StepState.indexed,
+                  state: _currentStep > 3 ? StepState.complete : StepState.indexed,
                   content: Form(
                     key: _step4Key,
-                    autovalidateMode: AutovalidateMode.onUserInteraction,
+                    autovalidateMode: AutovalidateMode.disabled,
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
@@ -1348,31 +1864,32 @@ class _RegisterScreenState extends State<RegisterScreen> {
                         OccupationSelectorField(
                           controller: _ocupacionCtrl,
                           labelText: "Ocupación *",
+                          errorText: _errorDe('ocupacion'),
+                          onChanged: () => _limpiarErrorSiCoincide('ocupacion'),
                         ),
                         const SizedBox(height: 12),
                         TextFormField(
                           controller: _empresaCtrl,
+                          focusNode: _empresaFocus,
                           textCapitalization: TextCapitalization.words,
                           inputFormatters: InputSecurityValidator.textoSeguroFormatters(120),
-                          decoration: const InputDecoration(
+                          onChanged: (_) => _limpiarErrorSiCoincide('empresa'),
+                          decoration: InputDecoration(
                             labelText: "Empresa / Lugar de trabajo (opcional)",
-                            prefixIcon: Icon(Icons.business_outlined),
-                          ),
-                          validator: (v) => InputSecurityValidator.validarTextoSeguro(
-                            v,
-                            "La empresa",
-                            min: 2,
-                            max: 120,
-                            obligatorio: false,
+                            prefixIcon: const Icon(Icons.business_outlined),
+                            errorText: _errorDe('empresa'),
+                            errorMaxLines: 2,
                           ),
                         ),
                         const SizedBox(height: 12),
                         DropdownButtonFormField<double>(
                           initialValue: _ingresoMensualSeleccionado,
                           isExpanded: true,
-                          decoration: const InputDecoration(
+                          decoration: InputDecoration(
                             labelText: "Rango de Ingreso Mensual (MXN) *",
-                            prefixIcon: Icon(Icons.attach_money_rounded),
+                            prefixIcon: const Icon(Icons.attach_money_rounded),
+                            errorText: _errorDe('ingresoMensual'),
+                            errorMaxLines: 2,
                           ),
                           items: RangosSalario.opciones
                               .map(
@@ -1383,13 +1900,67 @@ class _RegisterScreenState extends State<RegisterScreen> {
                               )
                               .toList(),
                           onChanged: (v) {
+                            _limpiarErrorSiCoincide('ingresoMensual');
                             setState(() => _ingresoMensualSeleccionado = v);
                           },
-                          validator: (v) =>
-                              v == null ? "Selecciona un rango salarial" : null,
                         ),
                       ],
                     ),
+                  ),
+                ),
+
+                // PASO 5: REVISIÓN PASO POR PASO (1 sección a la vez)
+                Step(
+                  title: const Text("Revisión Paso por Paso"),
+                  subtitle: Text(
+                    "Bloque ${_reviewSubStep + 1} de 4 — Confirma cada sección",
+                  ),
+                  isActive: _currentStep >= 4,
+                  state: StepState.indexed,
+                  content: _SeccionRevisionPasoAPaso(
+                    subStep: _reviewSubStep,
+                    nombreCompleto: [
+                      _nombreCtrl.text.trim(),
+                      _segundoNombreCtrl.text.trim(),
+                      _apellidoPaternoCtrl.text.trim(),
+                      _apellidoMaternoCtrl.text.trim(),
+                    ].where((e) => e.isNotEmpty).join(' '),
+                    fechaNacimiento: _fechaNacimiento != null
+                        ? _formatearFechaVisible(_fechaNacimiento!)
+                        : '',
+                    sexo: _sexo == 'M'
+                        ? 'Masculino'
+                        : (_sexo == 'F' ? 'Femenino' : 'Otro'),
+                    estadoCivil: _estadoCivil,
+                    curp: _curpCtrl.text.trim().toUpperCase(),
+                    rfc: _rfcCtrl.text.trim().toUpperCase(),
+                    correo: _correoCtrl.text.trim().toLowerCase(),
+                    telefonoMovil: _telefonoMovilCtrl.text.trim(),
+                    telefonoAlt: _telefonoAltCtrl.text.trim(),
+                    pais: _paisSeleccionado,
+                    codigoPostal: _cpCtrl.text.trim(),
+                    estado: _estadoDomicilio,
+                    municipio: _municipioSeleccionado ?? '',
+                    colonia: _coloniaSeleccionada ?? '',
+                    calleYNumeros: [
+                      _calleCtrl.text.trim(),
+                      "Ext. ${_numExtCtrl.text.trim()}",
+                      if (_numIntCtrl.text.trim().isNotEmpty)
+                        "Int. ${_numIntCtrl.text.trim()}",
+                    ].join(', '),
+                    ocupacion: _ocupacionCtrl.text.trim(),
+                    empresa: _empresaCtrl.text.trim(),
+                    ingresoEtiqueta: _ingresoMensualSeleccionado != null
+                        ? RangosSalario.etiquetaDeMonto(_ingresoMensualSeleccionado!)
+                        : '',
+                    onEditarSeccion: () {
+                      setState(() {
+                        _campoErrorActivo = null;
+                        _mensajeErrorActivo = null;
+                        _regresarARevision = true;
+                        _currentStep = _reviewSubStep;
+                      });
+                    },
                   ),
                 ),
               ],
@@ -1496,6 +2067,227 @@ class _DatoCopiable extends StatelessWidget {
               SnackBar(content: Text("$etiqueta copiado al portapapeles")),
             );
           },
+        ),
+      ],
+    );
+  }
+}
+
+class _SeccionRevisionPasoAPaso extends StatelessWidget {
+  final int subStep;
+  final String nombreCompleto;
+  final String fechaNacimiento;
+  final String sexo;
+  final String estadoCivil;
+  final String curp;
+  final String rfc;
+  final String correo;
+  final String telefonoMovil;
+  final String telefonoAlt;
+  final String pais;
+  final String codigoPostal;
+  final String estado;
+  final String municipio;
+  final String colonia;
+  final String calleYNumeros;
+  final String ocupacion;
+  final String empresa;
+  final String ingresoEtiqueta;
+  final VoidCallback onEditarSeccion;
+
+  const _SeccionRevisionPasoAPaso({
+    required this.subStep,
+    required this.nombreCompleto,
+    required this.fechaNacimiento,
+    required this.sexo,
+    required this.estadoCivil,
+    required this.curp,
+    required this.rfc,
+    required this.correo,
+    required this.telefonoMovil,
+    required this.telefonoAlt,
+    required this.pais,
+    required this.codigoPostal,
+    required this.estado,
+    required this.municipio,
+    required this.colonia,
+    required this.calleYNumeros,
+    required this.ocupacion,
+    required this.empresa,
+    required this.ingresoEtiqueta,
+    required this.onEditarSeccion,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = AppColors.accentOf(context);
+    final textPrimary = AppColors.textPrimaryOf(context);
+    final textSecondary = AppColors.textSecondaryOf(context);
+
+    final (String tituloSeccion, IconData iconoSeccion, List<(String, String)> filas) =
+        switch (subStep) {
+      0 => (
+          "1. Datos Personales e Identificación",
+          Icons.person_outline_rounded,
+          [
+            ("Nombre completo", nombreCompleto),
+            ("Fecha de nacimiento", fechaNacimiento),
+            ("Sexo / Estado civil", "$sexo · $estadoCivil"),
+            ("CURP", curp),
+            ("RFC", rfc),
+          ],
+        ),
+      1 => (
+          "2. Contacto y Seguridad",
+          Icons.contact_mail_outlined,
+          [
+            ("Correo electrónico", correo),
+            ("Teléfono móvil", telefonoMovil),
+            if (telefonoAlt.isNotEmpty) ("Teléfono alternativo", telefonoAlt),
+            ("Contraseña bancaria", "Configurada (8 a 12 caracteres)"),
+            ("Activación de cuenta", "Clave de 6 dígitos por correo"),
+          ],
+        ),
+      2 => (
+          "3. Domicilio del Titular",
+          Icons.home_outlined,
+          [
+            ("País", pais),
+            ("Código Postal", codigoPostal),
+            ("Estado", estado),
+            ("Ciudad / Municipio", municipio),
+            ("Colonia", colonia),
+            ("Calle y número", calleYNumeros),
+          ],
+        ),
+      _ => (
+          "4. Ocupación e Ingresos",
+          Icons.work_outline_rounded,
+          [
+            ("Ocupación", ocupacion),
+            ("Empresa / Lugar de trabajo", empresa.isEmpty ? "No especificada" : empresa),
+            ("Ingreso mensual", ingresoEtiqueta),
+          ],
+        ),
+    };
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppColors.surfaceVariantOf(context),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.borderOf(context)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: accent.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  "Revisión ${subStep + 1} de 4",
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    color: accent,
+                  ),
+                ),
+              ),
+              const Spacer(),
+              TextButton.icon(
+                onPressed: onEditarSeccion,
+                icon: const Icon(Icons.edit_outlined, size: 16),
+                label: const Text("Editar"),
+                style: TextButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(999),
+            child: LinearProgressIndicator(
+              value: (subStep + 1) / 4,
+              minHeight: 5,
+              backgroundColor: AppColors.borderOf(context).withValues(alpha: 0.4),
+              valueColor: AlwaysStoppedAnimation<Color>(accent),
+            ),
+          ),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              Icon(iconoSeccion, size: 18, color: accent),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  tituloSeccion,
+                  style: TextStyle(
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.bold,
+                    color: textPrimary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            "Verifica esta sección antes de avanzar a la siguiente.",
+            style: TextStyle(fontSize: 12, color: textSecondary),
+          ),
+          const SizedBox(height: 12),
+          for (int i = 0; i < filas.length; i++) ...[
+            if (i > 0) const Divider(height: 16),
+            _FilaRevision(etiqueta: filas[i].$1, valor: filas[i].$2),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _FilaRevision extends StatelessWidget {
+  final String etiqueta;
+  final String valor;
+
+  const _FilaRevision({required this.etiqueta, required this.valor});
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Expanded(
+          flex: 4,
+          child: Text(
+            etiqueta,
+            style: TextStyle(
+              fontSize: 12.5,
+              color: AppColors.textSecondaryOf(context),
+            ),
+          ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          flex: 5,
+          child: Text(
+            valor.isEmpty ? "—" : valor,
+            textAlign: TextAlign.end,
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: AppColors.textPrimaryOf(context),
+            ),
+          ),
         ),
       ],
     );

@@ -11,6 +11,7 @@ class OccupationSelectorField extends FormField<String> {
     super.key,
     required TextEditingController controller,
     String labelText = "Ocupación *",
+    String? errorText,
     VoidCallback? onChanged,
   }) : super(
           initialValue: controller.text,
@@ -45,7 +46,8 @@ class OccupationSelectorField extends FormField<String> {
                   labelText: labelText,
                   prefixIcon: const Icon(Icons.work_outline_rounded),
                   suffixIcon: const Icon(Icons.arrow_drop_down_rounded),
-                  errorText: state.errorText,
+                  errorText: errorText ?? state.errorText,
+                  errorMaxLines: 2,
                 ),
                 isEmpty: valor.isEmpty,
                 child: Text(

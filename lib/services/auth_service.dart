@@ -106,6 +106,46 @@ class AuthService {
     }
   }
 
+  Future<GenericResponse<Map<String, dynamic>>> verificarDisponibilidadRegistro({
+    String? correo,
+    String? curp,
+    String? rfc,
+  }) async {
+    final payload = <String, dynamic>{};
+    if (correo != null && correo.trim().isNotEmpty) {
+      payload['correo'] = correo.trim();
+    }
+    if (curp != null && curp.trim().isNotEmpty) {
+      payload['curp'] = curp.trim();
+    }
+    if (rfc != null && rfc.trim().isNotEmpty) {
+      payload['rfc'] = rfc.trim();
+    }
+
+    try {
+      final response = await _dio.post(
+        ApiConstants.clienteDisponibilidad,
+        data: payload,
+      );
+
+      return GenericResponse.fromJson(
+        response.data,
+        (datos) => datos is Map ? Map<String, dynamic>.from(datos) : <String, dynamic>{},
+      );
+    } on DioException catch (e) {
+      final data = e.response?.data;
+      return GenericResponse(
+        codigo: (data is Map && data['codigo'] is int)
+            ? data['codigo']
+            : (e.response?.statusCode ?? 500),
+        mensaje: ApiClient.mensajeAmigable(
+          e,
+          accion: "verificar disponibilidad de registro",
+        ),
+      );
+    }
+  }
+
   Future<GenericResponse<Map<String, dynamic>>> registrarCliente(Map<String, dynamic> requestData) async {
     try {
       final response = await _dio.post(

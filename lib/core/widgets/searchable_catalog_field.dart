@@ -14,6 +14,7 @@ class SearchableCatalogField extends FormField<String> {
     required IconData prefixIcon,
     required ValueChanged<String> onSelected,
     String? helperText,
+    String? errorText,
     String searchHint = "Buscar...",
     String sheetTitle = "Selecciona una opción",
     String emptyMessage = "Sin resultados disponibles",
@@ -62,7 +63,8 @@ class SearchableCatalogField extends FormField<String> {
                   prefixIcon: Icon(prefixIcon),
                   helperText: helperText,
                   helperMaxLines: 2,
-                  errorText: state.errorText,
+                  errorText: errorText ?? state.errorText,
+                  errorMaxLines: 2,
                   suffixIcon: isLoading
                       ? const Padding(
                           padding: EdgeInsets.all(12),

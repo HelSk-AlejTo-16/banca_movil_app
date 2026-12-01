@@ -17,6 +17,19 @@ class ReceiptScreen extends StatelessWidget {
     final payment = context.watch<PaymentProvider>();
     final esExitoso = comprobante.esExitoso;
     final esPendiente = comprobante.esPendienteConciliacion;
+    final subtituloLimpio = () {
+      final raw = (comprobante.mensaje ?? '').trim();
+      if (raw.isEmpty) {
+        return esExitoso ? "Tu pago ha sido confirmado por el proveedor." : "En proceso.";
+      }
+      if (!esExitoso) return raw;
+      final sinDuplicado = raw
+          .replaceAll("Enviamos el ticket digital a tu correo electrónico.", "")
+          .trim();
+      return sinDuplicado.isEmpty
+          ? "Tu pago ha sido confirmado por el proveedor."
+          : sinDuplicado;
+    }();
 
     return PopScope(
       canPop: false,
@@ -76,7 +89,7 @@ class ReceiptScreen extends StatelessWidget {
               ),
               const SizedBox(height: 6),
               Text(
-                comprobante.mensaje ?? (esExitoso ? "Tu pago ha sido confirmado por el proveedor." : "En proceso."),
+                subtituloLimpio,
                 style: TextStyle(fontSize: 13, color: AppColors.textSecondaryOf(context)),
                 textAlign: TextAlign.center,
               ),
@@ -114,12 +127,14 @@ class ReceiptScreen extends StatelessWidget {
                           color: AppColors.incomeColorOf(context),
                         ),
                         const SizedBox(width: 6),
-                        Text(
-                          "Ticket digital enviado a tu correo registrado",
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.incomeColorOf(context),
+                        Flexible(
+                          child: Text(
+                            "Ticket digital enviado a tu correo registrado",
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.incomeColorOf(context),
+                            ),
                           ),
                         ),
                       ],
