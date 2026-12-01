@@ -1,13 +1,14 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/constants/mexico_locations.dart';
+import '../../core/constants/salary_ranges.dart';
 import '../../core/utils/curp_rfc_validator.dart';
-import '../../core/utils/formatters.dart';
 import '../../core/utils/input_security_validator.dart';
 import '../../core/widgets/glass_widgets.dart';
 import '../../core/widgets/occupation_selector.dart';
@@ -19,6 +20,8 @@ import '../../providers/auth_provider.dart';
 import '../../providers/notification_provider.dart';
 import '../../providers/payment_provider.dart';
 import '../../providers/theme_provider.dart';
+import '../../services/biometric_service.dart';
+import '../../services/storage_service.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
@@ -29,6 +32,10 @@ class ProfileScreen extends StatefulWidget {
 
 class _ProfileScreenState extends State<ProfileScreen> {
   bool _cargandoInicial = false;
+  bool _biometriaDisponible = false;
+  bool _biometriaActiva = false;
+  String _etiquetaBiometria = "Rostro / Biometría";
+  String _metodo2faPreferido = 'TOTP';
 
   @override
   void initState() {
@@ -36,8 +43,147 @@ class _ProfileScreenState extends State<ProfileScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       setState(() => _cargandoInicial = true);
       await context.read<AuthProvider>().cargarPerfil();
+      await _cargarEstadoBiometria();
       if (mounted) setState(() => _cargandoInicial = false);
     });
+  }
+
+  Future<void> _cargarEstadoBiometria() async {
+    final metodoPreferido = await StorageService.obtenerMetodo2faPreferido();
+    if (kIsWeb) {
+      if (mounted) {
+        setState(() => _metodo2faPreferido = metodoPreferido);
+      }
+      return;
+    }
+    final disponible = await BiometricService.estaDisponibleEnDispositivo();
+    final activa = await StorageService.esBiometriaHabilitada();
+    final etiqueta = disponible
+        ? await BiometricService.obtenerEtiquetaBiometria()
+        : "Rostro / Biometría";
+    if (!mounted) return;
+    setState(() {
+      _metodo2faPreferido = metodoPreferido;
+      _biometriaDisponible = disponible;
+      _biometriaActiva = activa && disponible;
+      _etiquetaBiometria = etiqueta;
+    });
+  }
+
+  Future<void> _cambiarBiometria(bool activar) async {
+    if (kIsWeb) return;
+    if (!activar) {
+      await StorageService.desactivarBiometria();
+      if (!mounted) return;
+      setState(() => _biometriaActiva = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text("$_etiquetaBiometria desactivado en este dispositivo.")),
+      );
+      return;
+    }
+
+    if (!_biometriaDisponible) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          backgroundColor: AppColors.warning,
+          content: Text(
+            "Configura primero tu rostro o huella digital en los ajustes de seguridad del dispositivo.",
+          ),
+        ),
+      );
+      return;
+    }
+
+    final auth = context.read<AuthProvider>();
+    final correo = (auth.perfil?.correo ?? auth.correoUsuario ?? '').trim();
+    if (correo.isEmpty) return;
+
+    final passCtrl = TextEditingController();
+    bool obscurePass = true;
+    final passwordIngresada = await showDialog<String>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+          title: Row(
+            children: [
+              const Icon(Icons.face_rounded),
+              const SizedBox(width: 10),
+              Expanded(child: Text("Activar $_etiquetaBiometria")),
+            ],
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                "Ingresa tu contraseña bancaria actual para vincular el acceso biométrico en este dispositivo.",
+                style: TextStyle(fontSize: 13, height: 1.4),
+              ),
+              const SizedBox(height: 14),
+              TextField(
+                controller: passCtrl,
+                obscureText: obscurePass,
+                maxLength: 72,
+                decoration: InputDecoration(
+                  labelText: "Contraseña bancaria",
+                  counterText: "",
+                  prefixIcon: const Icon(Icons.lock_outline),
+                  suffixIcon: IconButton(
+                    icon: Icon(obscurePass ? Icons.visibility_off : Icons.visibility),
+                    onPressed: () => setDialogState(() => obscurePass = !obscurePass),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text("Cancelar"),
+            ),
+            ElevatedButton(
+              onPressed: () {
+                final val = passCtrl.text;
+                if (val.isEmpty) return;
+                Navigator.of(ctx).pop(val);
+              },
+              child: const Text("Continuar"),
+            ),
+          ],
+        ),
+      ),
+    );
+    passCtrl.dispose();
+
+    if (!mounted || passwordIngresada == null || passwordIngresada.isEmpty) return;
+
+    final res = await BiometricService.autenticar(
+      motivo: "Confirma tu identidad para activar $_etiquetaBiometria",
+    );
+    if (!mounted) return;
+
+    if (res.autenticado) {
+      await StorageService.guardarConfiguracionBiometrica(
+        correo: correo,
+        password: passwordIngresada,
+      );
+      if (!mounted) return;
+      setState(() => _biometriaActiva = true);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: AppColors.success,
+          content: Text("$_etiquetaBiometria activado para ingresar y autorizar pagos."),
+        ),
+      );
+    } else if (res.mensajeError != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: AppColors.danger,
+          content: Text(res.mensajeError!),
+        ),
+      );
+    }
   }
 
   void _abrirModalEditarPerfil(ClientePerfil perfil) {
@@ -46,7 +192,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final segundoNombreCtrl = TextEditingController(text: perfil.segundoNombre ?? '');
     final apellidoPatCtrl = TextEditingController(text: perfil.apellidoPaterno);
     final apellidoMatCtrl = TextEditingController(text: perfil.apellidoMaterno ?? '');
-    final nacionalidadCtrl = TextEditingController(text: perfil.nacionalidad);
     final correoCtrl = TextEditingController(text: perfil.correo);
     final telMovilCtrl = TextEditingController(text: perfil.telefonoMovil);
     final telAltCtrl = TextEditingController(text: perfil.telefonoAlternativo ?? '');
@@ -55,10 +200,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final numIntCtrl = TextEditingController(text: perfil.direccion?.numeroInterior ?? '');
     final cpCtrl = TextEditingController(text: perfil.direccion?.codigoPostal ?? '');
     final ocupacionCtrl = TextEditingController(text: perfil.informacionLaboral?.ocupacion ?? '');
-    final ingresoCtrl = TextEditingController(
-      text: perfil.informacionLaboral != null
-          ? perfil.informacionLaboral!.ingresoMensual.toStringAsFixed(2)
-          : '',
+    double? ingresoRangoSeleccionado = RangosSalario.resolverValorParaMonto(
+      perfil.informacionLaboral?.ingresoMensual,
     );
 
     String paisSeleccionado = (perfil.direccion?.pais ?? '').trim();
@@ -72,7 +215,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
       estadoSeleccionado = "Ciudad de México";
     }
     List<PaisApiOption> paisesApiModal = [];
-    List<String> nacionalidadesApiModal = MexicoLocations.nacionalidades;
     List<String> estadosApiModal = [];
 
     String municipioSeleccionado = (perfil.direccion?.municipio ?? '').trim();
@@ -82,7 +224,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
     List<String> coloniasApiModal = [];
     bool buscandoCpModal = false;
     bool cargandoPaisesModal = false;
-    bool cargandoNacionalidadesModal = false;
     bool cargandoEstadosModal = false;
     bool cargandoMunicipiosModal = false;
     bool cargandoColoniasModal = false;
@@ -358,25 +499,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 if (!ctx.mounted) return;
                 setModalState(() {
                   cargandoPaisesModal = true;
-                  cargandoNacionalidadesModal = true;
                   cargandoEstadosModal = true;
                 });
-                final resultados = await Future.wait<dynamic>([
-                  MexicoLocations.consultarPaisesApi(),
-                  MexicoLocations.consultarNacionalidadesApi(),
-                ]);
+                final paises = await MexicoLocations.consultarPaisesApi();
                 if (!ctx.mounted) return;
-                final paises = resultados[0] as List<PaisApiOption>;
-                final nacionalidades = resultados[1] as List<String>;
                 final optActual =
                     MexicoLocations.resolverPaisOption(paisSeleccionado);
                 setModalState(() {
                   cargandoPaisesModal = false;
-                  cargandoNacionalidadesModal = false;
                   paisesApiModal = paises;
-                  if (nacionalidades.isNotEmpty) {
-                    nacionalidadesApiModal = nacionalidades;
-                  }
                   paisIso2 = optActual.iso2;
                 });
 
@@ -410,6 +541,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     ),
                     child: Form(
                       key: formKey,
+                      autovalidateMode: AutovalidateMode.onUserInteraction,
                       child: ListView(
                         controller: scrollController,
                         children: [
@@ -434,11 +566,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           controller: nombreCtrl,
                           inputFormatters: InputSecurityValidator.soloLetrasFormatters(50),
                           decoration: const InputDecoration(labelText: "Nombre *"),
-                          validator: (v) => InputSecurityValidator.validarTextoSeguro(
+                          validator: (v) => InputSecurityValidator.validarSoloLetras(
                             v,
-                            "El nombre",
-                            min: 2,
-                            max: 50,
+                            "nombre",
                           ),
                         ),
                         const SizedBox(height: 12),
@@ -446,11 +576,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           controller: segundoNombreCtrl,
                           inputFormatters: InputSecurityValidator.soloLetrasFormatters(50),
                           decoration: const InputDecoration(labelText: "Segundo Nombre"),
-                          validator: (v) => InputSecurityValidator.validarTextoSeguro(
+                          validator: (v) => InputSecurityValidator.validarSoloLetras(
                             v,
-                            "El segundo nombre",
-                            min: 2,
-                            max: 50,
+                            "segundo nombre",
                             obligatorio: false,
                           ),
                         ),
@@ -459,11 +587,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           controller: apellidoPatCtrl,
                           inputFormatters: InputSecurityValidator.soloLetrasFormatters(50),
                           decoration: const InputDecoration(labelText: "Apellido Paterno *"),
-                          validator: (v) => InputSecurityValidator.validarTextoSeguro(
+                          validator: (v) => InputSecurityValidator.validarSoloLetras(
                             v,
-                            "El apellido paterno",
-                            min: 2,
-                            max: 50,
+                            "apellido paterno",
                           ),
                         ),
                         const SizedBox(height: 12),
@@ -471,11 +597,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           controller: apellidoMatCtrl,
                           inputFormatters: InputSecurityValidator.soloLetrasFormatters(50),
                           decoration: const InputDecoration(labelText: "Apellido Materno"),
-                          validator: (v) => InputSecurityValidator.validarTextoSeguro(
+                          validator: (v) => InputSecurityValidator.validarSoloLetras(
                             v,
-                            "El apellido materno",
-                            min: 2,
-                            max: 50,
+                            "apellido materno",
                             obligatorio: false,
                           ),
                         ),
@@ -491,19 +615,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           },
                         ),
                         const SizedBox(height: 12),
-                        SearchableCatalogField(
-                          key: ValueKey('prof_nac_${nacionalidadesApiModal.length}_${nacionalidadCtrl.text}'),
-                          value: nacionalidadCtrl.text.trim(),
-                          items: nacionalidadesApiModal,
-                          labelText: "Nacionalidad *",
-                          sheetTitle: "Selecciona tu nacionalidad",
-                          searchHint: "Buscar nacionalidad...",
-                          prefixIcon: Icons.flag_outlined,
-                          isLoading: cargandoNacionalidadesModal,
-                          validator: (v) =>
-                              (v == null || v.trim().isEmpty) ? "Obligatorio" : null,
-                          onSelected: (v) =>
-                              setModalState(() => nacionalidadCtrl.text = v),
+                        TextFormField(
+                          initialValue: "Mexicana",
+                          readOnly: true,
+                          decoration: const InputDecoration(
+                            labelText: "Nacionalidad",
+                            prefixIcon: Icon(Icons.flag_outlined),
+                            suffixIcon: Icon(Icons.lock_outline, size: 18),
+                            helperText: "Fijada en Mexicana por validación oficial de CURP.",
+                          ),
                         ),
                         const SizedBox(height: 12),
                         TextFormField(
@@ -792,12 +912,26 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           labelText: "Ocupación *",
                         ),
                         const SizedBox(height: 12),
-                        TextFormField(
-                          controller: ingresoCtrl,
-                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                          inputFormatters: InputSecurityValidator.montoDecimalFormatters,
-                          decoration: const InputDecoration(labelText: "Ingreso Mensual (MXN) *"),
-                          validator: (v) => InputSecurityValidator.validarMontoSeguro(v),
+                        DropdownButtonFormField<double>(
+                          initialValue: ingresoRangoSeleccionado,
+                          isExpanded: true,
+                          decoration: const InputDecoration(
+                            labelText: "Rango de Ingreso Mensual (MXN) *",
+                            prefixIcon: Icon(Icons.attach_money_rounded),
+                          ),
+                          items: RangosSalario.opciones
+                              .map(
+                                (rango) => DropdownMenuItem<double>(
+                                  value: rango.valorRepresentativo,
+                                  child: Text(rango.etiqueta),
+                                ),
+                              )
+                              .toList(),
+                          onChanged: (v) {
+                            setModalState(() => ingresoRangoSeleccionado = v);
+                          },
+                          validator: (v) =>
+                              v == null ? "Selecciona un rango salarial" : null,
                         ),
                         const SizedBox(height: 22),
                         ElevatedButton(
@@ -822,9 +956,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                     'fechaNacimiento': perfil.fechaNacimiento,
                                     'sexo': perfil.sexo,
                                     'estadoCivil': estadoCivil,
-                                    'nacionalidad': InputSecurityValidator.limpiar(
-                                      nacionalidadCtrl.text,
-                                    ),
+                                    'nacionalidad': 'Mexicana',
                                     'correo': correoCtrl.text.trim().toLowerCase(),
                                     'telefonoMovil': telMovilCtrl.text.trim(),
                                     if (telAltCtrl.text.trim().isNotEmpty)
@@ -845,8 +977,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                       'pais': paisSeleccionado,
                                     },
                                     'informacionLaboral': {
-                                      'ingresoMensual': double.parse(ingresoCtrl.text.trim().replaceAll(',', '')),
-                                      'ocupacion': ocupacionCtrl.text.trim(),
+                                      'ingresoMensual': ingresoRangoSeleccionado ?? 0.0,
+                                      'ocupacion': InputSecurityValidator.limpiar(ocupacionCtrl.text),
                                     },
                                   };
 
@@ -915,6 +1047,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 ),
                 child: Form(
                   key: formKey,
+                  autovalidateMode: AutovalidateMode.onUserInteraction,
                   child: SingleChildScrollView(
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
@@ -1046,6 +1179,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             content: SingleChildScrollView(
               child: Form(
                 key: formKey,
+                autovalidateMode: AutovalidateMode.onUserInteraction,
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1464,8 +1598,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                     valor: perfil.informacionLaboral!.ocupacion,
                                   ),
                                   _PerfilFila(
-                                    etiqueta: "Ingreso mensual",
-                                    valor: Formatters.formatearMoneda(
+                                    etiqueta: "Rango salarial",
+                                    valor: RangosSalario.etiquetaDeMonto(
                                       perfil.informacionLaboral!.ingresoMensual,
                                     ),
                                   ),
@@ -1511,6 +1645,71 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                   ),
                                   value: themeProvider.isDarkMode,
                                   onChanged: (val) => themeProvider.setDarkMode(val),
+                                ),
+                                if (!kIsWeb) ...[
+                                  const Divider(height: 18),
+                                  SwitchListTile(
+                                    contentPadding: EdgeInsets.zero,
+                                    secondary: Icon(Icons.face_rounded, color: accent),
+                                    title: Text(
+                                      "Acceso con $_etiquetaBiometria",
+                                      style: TextStyle(fontWeight: FontWeight.w600, color: textPrimary),
+                                    ),
+                                    subtitle: Text(
+                                      !_biometriaDisponible
+                                          ? "Configura rostro o huella en los ajustes de tu dispositivo"
+                                          : _biometriaActiva
+                                              ? "Activo para ingresar y autorizar pagos/recargas"
+                                              : "Actívalo para ingresar y autorizar pagos sin escribir tu contraseña",
+                                      style: TextStyle(fontSize: 12, color: textSecondary),
+                                    ),
+                                    value: _biometriaActiva,
+                                    onChanged: _cambiarBiometria,
+                                  ),
+                                ],
+                                const Divider(height: 18),
+                                Text(
+                                  "Método de verificación 2FA preferido",
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w600,
+                                    color: textPrimary,
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  "Elige cómo recibir o generar el segundo factor al iniciar sesión",
+                                  style: TextStyle(fontSize: 12, color: textSecondary),
+                                ),
+                                const SizedBox(height: 10),
+                                SegmentedButton<String>(
+                                  segments: const [
+                                    ButtonSegment<String>(
+                                      value: 'TOTP',
+                                      icon: Icon(Icons.phonelink_lock_rounded, size: 17),
+                                      label: Text("App Autenticadora"),
+                                    ),
+                                    ButtonSegment<String>(
+                                      value: 'EMAIL',
+                                      icon: Icon(Icons.mark_email_read_outlined, size: 17),
+                                      label: Text("Correo"),
+                                    ),
+                                  ],
+                                  selected: {_metodo2faPreferido},
+                                  onSelectionChanged: (sel) async {
+                                    final elegido = sel.first;
+                                    setState(() => _metodo2faPreferido = elegido);
+                                    await StorageService.guardarMetodo2faPreferido(elegido);
+                                    if (!context.mounted) return;
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        content: Text(
+                                          elegido == 'EMAIL'
+                                              ? "Método 2FA preferido: Código por Correo Electrónico."
+                                              : "Método 2FA preferido: App de Autenticación (TOTP).",
+                                        ),
+                                      ),
+                                    );
+                                  },
                                 ),
                                 const Divider(height: 18),
                                 Row(

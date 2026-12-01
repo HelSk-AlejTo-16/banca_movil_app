@@ -2,17 +2,20 @@ class LoginRequest {
   final String correo;
   final String password;
   final String plataforma;
+  final String metodo2fa;
 
   LoginRequest({
     required this.correo,
     required this.password,
     this.plataforma = "MOVIL",
+    this.metodo2fa = "TOTP",
   });
 
   Map<String, dynamic> toJson() => {
         'correo': correo,
         'password': password,
         'plataforma': plataforma,
+        'metodo2fa': metodo2fa,
       };
 }
 
@@ -98,26 +101,34 @@ class Verificar2faRequest {
   final String ticketTemporal;
   final String codigoOtp;
   final bool forzarCierreSesion;
+  final String metodo2fa;
 
   Verificar2faRequest({
     required this.ticketTemporal,
     required this.codigoOtp,
     this.forzarCierreSesion = false,
+    this.metodo2fa = "TOTP",
   });
 
   Map<String, dynamic> toJson() => {
         'ticketTemporal': ticketTemporal,
         'codigoOtp': codigoOtp,
         'forzarCierreSesion': forzarCierreSesion,
+        'metodo2fa': metodo2fa,
       };
 }
 
 class Reenviar2faRequest {
   final String ticketTemporal;
+  final String metodo2fa;
 
-  Reenviar2faRequest({required this.ticketTemporal});
+  Reenviar2faRequest({
+    required this.ticketTemporal,
+    this.metodo2fa = "TOTP",
+  });
 
   Map<String, dynamic> toJson() => {
         'ticketTemporal': ticketTemporal,
+        'metodo2fa': metodo2fa,
       };
 }

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/date_symbol_data_local.dart';
@@ -22,6 +23,8 @@ import 'screens/history/history_screen.dart';
 import 'screens/notifications/notifications_screen.dart';
 import 'screens/profile/profile_screen.dart';
 import 'services/api_client.dart';
+import 'services/biometric_service.dart';
+import 'services/storage_service.dart';
 
 final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
 
@@ -38,17 +41,23 @@ class BancaApp extends StatefulWidget {
   State<BancaApp> createState() => _BancaAppState();
 }
 
-class _BancaAppState extends State<BancaApp> {
+class _BancaAppState extends State<BancaApp> with WidgetsBindingObserver {
   static const Duration _tiempoInactividad = Duration(minutes: 5);
+  static const Duration _tiempoParaBloqueoBiometrico = Duration(seconds: 15);
 
   Timer? _inactivityTimer;
   DateTime _ultimaActividad = DateTime.now();
   bool _estaAutenticado = false;
   StreamSubscription<String>? _sessionSub;
+  DateTime? _pausadoEn;
+  bool _bloqueoBiometricoActivo = false;
+  bool _desbloqueandoBiometria = false;
+  String _etiquetaBiometria = "Rostro / Biometría";
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     HardwareKeyboard.instance.addHandler(_onKeyEvent);
 
     // Escuchar el evento de expulsión de sesión única desde el servidor
@@ -74,9 +83,75 @@ class _BancaAppState extends State<BancaApp> {
   @override
   void dispose() {
     _cancelarTemporizadorInactividad();
+    WidgetsBinding.instance.removeObserver(this);
     HardwareKeyboard.instance.removeHandler(_onKeyEvent);
     _sessionSub?.cancel();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (kIsWeb || !_estaAutenticado || BiometricService.autenticacionEnCurso) return;
+
+    final recienAutenticado = BiometricService.ultimaAutenticacionExitosa != null &&
+        DateTime.now().difference(BiometricService.ultimaAutenticacionExitosa!).inSeconds < 3;
+    if (recienAutenticado) return;
+
+    if (state == AppLifecycleState.paused) {
+      _pausadoEn ??= DateTime.now();
+    } else if (state == AppLifecycleState.resumed && _pausadoEn != null) {
+      final ausencia = DateTime.now().difference(_pausadoEn!);
+      _pausadoEn = null;
+      if (ausencia >= _tiempoParaBloqueoBiometrico && !_bloqueoBiometricoActivo) {
+        _verificarBloqueoAlReanudar();
+      }
+    }
+  }
+
+  Future<void> _verificarBloqueoAlReanudar() async {
+    final activa = await StorageService.esBiometriaHabilitada();
+    if (!activa) return;
+    final disponible = await BiometricService.estaDisponibleEnDispositivo();
+    if (!disponible || !mounted || !_estaAutenticado) return;
+    final etiqueta = await BiometricService.obtenerEtiquetaBiometria();
+    if (!mounted) return;
+    setState(() {
+      _etiquetaBiometria = etiqueta;
+      _bloqueoBiometricoActivo = true;
+    });
+    await _desbloquearConBiometria();
+  }
+
+  Future<void> _desbloquearConBiometria() async {
+    if (_desbloqueandoBiometria) return;
+    setState(() => _desbloqueandoBiometria = true);
+    final res = await BiometricService.autenticar(
+      motivo: "Usa tu $_etiquetaBiometria para desbloquear Banca Digital",
+    );
+    if (!mounted) return;
+    setState(() {
+      _desbloqueandoBiometria = false;
+      if (res.autenticado) {
+        _bloqueoBiometricoActivo = false;
+        _pausadoEn = null;
+      }
+    });
+  }
+
+  Future<void> _cerrarSesionDesdeBloqueo() async {
+    final ctx = navigatorKey.currentContext;
+    setState(() {
+      _bloqueoBiometricoActivo = false;
+      _pausadoEn = null;
+    });
+    if (ctx == null || !ctx.mounted) return;
+    _cancelarTemporizadorInactividad();
+    await ctx.read<AuthProvider>().cerrarSesion();
+    if (!ctx.mounted) return;
+    ctx.read<AccountProvider>().limpiar();
+    ctx.read<PaymentProvider>().limpiar();
+    ctx.read<AdminProvider>().limpiar();
+    navigatorKey.currentState?.pushNamedAndRemoveUntil('/login', (route) => false);
   }
 
   bool _onKeyEvent(KeyEvent _) {
@@ -143,6 +218,8 @@ class _BancaAppState extends State<BancaApp> {
       _ultimaActividad = DateTime.now();
       _reiniciarTemporizadorInactividad();
     } else {
+      _pausadoEn = null;
+      _bloqueoBiometricoActivo = false;
       _cancelarTemporizadorInactividad();
     }
   }
@@ -176,8 +253,78 @@ class _BancaAppState extends State<BancaApp> {
                 onPointerDown: (_) => _registrarActividad(),
                 onPointerMove: (_) => _registrarActividad(),
                 onPointerSignal: (_) => _registrarActividad(),
-                child: GlassBackground(
-                  child: child ?? const SizedBox.shrink(),
+                child: Stack(
+                  children: [
+                    GlassBackground(
+                      child: child ?? const SizedBox.shrink(),
+                    ),
+                    if (_bloqueoBiometricoActivo && _estaAutenticado)
+                      Positioned.fill(
+                        child: GlassBackground(
+                          child: Scaffold(
+                            backgroundColor: Colors.transparent,
+                            body: Center(
+                              child: Padding(
+                                padding: const EdgeInsets.all(24),
+                                child: ConstrainedBox(
+                                  constraints: const BoxConstraints(maxWidth: 380),
+                                  child: GlassCard(
+                                    borderRadius: 24,
+                                    padding: const EdgeInsets.all(24),
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                                      children: [
+                                        const Icon(
+                                          Icons.face_rounded,
+                                          size: 56,
+                                          color: AppColors.primary,
+                                        ),
+                                        const SizedBox(height: 14),
+                                        const Text(
+                                          "Banca Digital protegida",
+                                          textAlign: TextAlign.center,
+                                          style: TextStyle(
+                                            fontSize: 20,
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 8),
+                                        Text(
+                                          "Confirma tu $_etiquetaBiometria para continuar.",
+                                          textAlign: TextAlign.center,
+                                          style: TextStyle(
+                                            fontSize: 13,
+                                            color: AppColors.textSecondaryOf(context),
+                                          ),
+                                        ),
+                                        const SizedBox(height: 20),
+                                        ElevatedButton.icon(
+                                          onPressed: _desbloqueandoBiometria
+                                              ? null
+                                              : _desbloquearConBiometria,
+                                          icon: const Icon(Icons.face_rounded),
+                                          label: Text(
+                                            _desbloqueandoBiometria
+                                                ? "Verificando..."
+                                                : "Desbloquear con $_etiquetaBiometria",
+                                          ),
+                                        ),
+                                        const SizedBox(height: 10),
+                                        TextButton(
+                                          onPressed: _cerrarSesionDesdeBloqueo,
+                                          child: const Text("Cerrar sesión"),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
               );
             },

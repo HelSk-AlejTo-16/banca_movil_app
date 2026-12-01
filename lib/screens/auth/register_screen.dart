@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/constants/mexico_locations.dart';
+import '../../core/constants/salary_ranges.dart';
 import '../../core/utils/curp_rfc_validator.dart';
 import '../../core/utils/input_security_validator.dart';
 import '../../core/widgets/glass_widgets.dart';
@@ -38,7 +39,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
   DateTime? _fechaNacimiento;
   String _sexo = "M";
   String _estadoCivil = "Soltero";
-  String _nacionalidad = "Mexicana";
+  static const String _nacionalidad = "Mexicana";
   String _claveEstadoNacimiento = "DF";
 
   // Paso 2: Contacto y Seguridad
@@ -61,13 +62,11 @@ class _RegisterScreenState extends State<RegisterScreen> {
   String? _municipioSeleccionado;
   String? _coloniaSeleccionada;
   List<PaisApiOption> _paisesApi = [];
-  List<String> _nacionalidadesApi = MexicoLocations.nacionalidades;
   List<String> _estadosApi = [];
   List<String> _municipiosApi = [];
   List<String> _coloniasApi = [];
   bool _buscandoCp = false;
   bool _cargandoPaises = false;
-  bool _cargandoNacionalidades = false;
   bool _cargandoEstados = false;
   bool _cargandoMunicipios = false;
   bool _cargandoColonias = false;
@@ -76,7 +75,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
   // Paso 4: Ocupación e ingresos
   final _ocupacionCtrl = TextEditingController();
-  final _ingresoCtrl = TextEditingController();
+  double? _ingresoMensualSeleccionado;
 
   static const List<String> _estadosCiviles = [
     "Soltero",
@@ -112,7 +111,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
       _numIntCtrl,
       _cpCtrl,
       _ocupacionCtrl,
-      _ingresoCtrl,
     ]) {
       c.dispose();
     }
@@ -187,26 +185,15 @@ class _RegisterScreenState extends State<RegisterScreen> {
   Future<void> _cargarUbicacionesIniciales() async {
     setState(() {
       _cargandoPaises = true;
-      _cargandoNacionalidades = true;
       _cargandoEstados = true;
     });
 
-    final resultados = await Future.wait<dynamic>([
-      MexicoLocations.consultarPaisesApi(),
-      MexicoLocations.consultarNacionalidadesApi(),
-    ]);
+    final paises = await MexicoLocations.consultarPaisesApi();
     if (!mounted) return;
-
-    final paises = resultados[0] as List<PaisApiOption>;
-    final nacionalidades = resultados[1] as List<String>;
 
     setState(() {
       _cargandoPaises = false;
-      _cargandoNacionalidades = false;
       _paisesApi = paises;
-      if (nacionalidades.isNotEmpty) {
-        _nacionalidadesApi = nacionalidades;
-      }
     });
 
     await _cargarEstadosPorPais(_paisSeleccionado, iso2: _paisIso2);
@@ -477,8 +464,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
   }
 
   Future<void> _enviarRegistro() async {
-    final ingreso =
-        double.tryParse(_ingresoCtrl.text.trim().replaceAll(',', '')) ?? 0.0;
+    final ingreso = _ingresoMensualSeleccionado ?? 0.0;
 
     final payload = <String, dynamic>{
       'nombre': InputSecurityValidator.limpiar(_nombreCtrl.text),
@@ -680,20 +666,11 @@ class _RegisterScreenState extends State<RegisterScreen> {
   }
 
   String? _validarSoloLetras(String? val, String campo, {bool obligatorio = true}) {
-    final limpio = val?.trim() ?? '';
-    if (limpio.isEmpty) {
-      return obligatorio ? "El $campo es obligatorio" : null;
-    }
-    if (obligatorio && limpio.length < 2) {
-      return "El $campo debe tener al menos 2 caracteres";
-    }
-    if (limpio.length > 50) {
-      return "El $campo no puede exceder 50 caracteres";
-    }
-    if (!RegExp(r'^[a-zA-ZÁÉÍÓÚáéíóúÑñÜü ]+$').hasMatch(limpio)) {
-      return "El $campo solo debe contener letras y espacios";
-    }
-    return null;
+    return InputSecurityValidator.validarSoloLetras(
+      val,
+      campo,
+      obligatorio: obligatorio,
+    );
   }
 
   @override
@@ -788,6 +765,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   state: _currentStep > 0 ? StepState.complete : StepState.indexed,
                   content: Form(
                     key: _step1Key,
+                    autovalidateMode: AutovalidateMode.onUserInteraction,
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
@@ -898,19 +876,15 @@ class _RegisterScreenState extends State<RegisterScreen> {
                           ],
                         ),
                         const SizedBox(height: 12),
-                        SearchableCatalogField(
-                          key: ValueKey('reg_nac_${_nacionalidadesApi.length}_$_nacionalidad'),
-                          value: _nacionalidad,
-                          items: _nacionalidadesApi,
-                          labelText: "Nacionalidad *",
-                          sheetTitle: "Selecciona tu nacionalidad",
-                          searchHint: "Buscar nacionalidad (ej. Mexicana, Española)...",
-                          prefixIcon: Icons.flag_outlined,
-                          isLoading: _cargandoNacionalidades,
-                          validator: (v) => (v == null || v.trim().isEmpty)
-                              ? "Selecciona tu nacionalidad"
-                              : null,
-                          onSelected: (v) => setState(() => _nacionalidad = v),
+                        TextFormField(
+                          initialValue: _nacionalidad,
+                          readOnly: true,
+                          decoration: const InputDecoration(
+                            labelText: "Nacionalidad",
+                            prefixIcon: Icon(Icons.flag_outlined),
+                            suffixIcon: Icon(Icons.lock_outline, size: 18),
+                            helperText: "Fijada en Mexicana por validación oficial de CURP.",
+                          ),
                         ),
                         const SizedBox(height: 12),
                         DropdownButtonFormField<String>(
@@ -989,6 +963,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   state: _currentStep > 1 ? StepState.complete : StepState.indexed,
                   content: Form(
                     key: _step2Key,
+                    autovalidateMode: AutovalidateMode.onUserInteraction,
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
@@ -1116,6 +1091,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   state: _currentStep > 2 ? StepState.complete : StepState.indexed,
                   content: Form(
                     key: _step3Key,
+                    autovalidateMode: AutovalidateMode.onUserInteraction,
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
@@ -1360,6 +1336,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   state: StepState.indexed,
                   content: Form(
                     key: _step4Key,
+                    autovalidateMode: AutovalidateMode.onUserInteraction,
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
@@ -1369,24 +1346,26 @@ class _RegisterScreenState extends State<RegisterScreen> {
                           labelText: "Ocupación *",
                         ),
                         const SizedBox(height: 12),
-                        TextFormField(
-                          controller: _ingresoCtrl,
-                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                          inputFormatters: InputSecurityValidator.montoDecimalFormatters,
+                        DropdownButtonFormField<double>(
+                          initialValue: _ingresoMensualSeleccionado,
+                          isExpanded: true,
                           decoration: const InputDecoration(
-                            labelText: "Ingreso Mensual (MXN) *",
+                            labelText: "Rango de Ingreso Mensual (MXN) *",
                             prefixIcon: Icon(Icons.attach_money_rounded),
                           ),
-                          validator: (v) {
-                            final val = double.tryParse(v?.trim().replaceAll(',', '') ?? '');
-                            if (val == null || val <= 0) {
-                              return "Ingresa un monto mensual válido mayor a 0";
-                            }
-                            if (val > 9999999999.99) {
-                              return "El monto excede el límite permitido";
-                            }
-                            return null;
+                          items: RangosSalario.opciones
+                              .map(
+                                (rango) => DropdownMenuItem<double>(
+                                  value: rango.valorRepresentativo,
+                                  child: Text(rango.etiqueta),
+                                ),
+                              )
+                              .toList(),
+                          onChanged: (v) {
+                            setState(() => _ingresoMensualSeleccionado = v);
                           },
+                          validator: (v) =>
+                              v == null ? "Selecciona un rango salarial" : null,
                         ),
                       ],
                     ),

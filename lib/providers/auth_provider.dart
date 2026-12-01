@@ -69,12 +69,20 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
-  Future<bool> iniciarSesion(String correo, String password, {String? plataforma}) async {
+  Future<bool> iniciarSesion(
+    String correo,
+    String password, {
+    String? plataforma,
+    String? metodo2fa,
+  }) async {
     _isLoading = true;
     _errorMessage = null;
     notifyListeners();
 
     final plataformaFinal = plataforma ?? ApiConstants.plataformaDetectada;
+    final metodoSolicitado =
+        (metodo2fa ?? await StorageService.obtenerMetodo2faPreferido()).trim().toUpperCase();
+    final metodo2faFinal = metodoSolicitado == 'EMAIL' ? 'EMAIL' : 'TOTP';
     _plataformaActual = plataformaFinal;
     await StorageService.guardarPlataforma(plataformaFinal);
 
@@ -82,6 +90,7 @@ class AuthProvider extends ChangeNotifier {
       correo: correo.trim(),
       password: password,
       plataforma: _plataformaActual,
+      metodo2fa: metodo2faFinal,
     );
 
     final GenericResponse<LoginResponse> response = await _authService.login(request);
@@ -130,10 +139,12 @@ class AuthProvider extends ChangeNotifier {
     _errorMessage = null;
     notifyListeners();
 
+    final metodoActual = _metodo2fa == 'EMAIL' ? 'EMAIL' : 'TOTP';
     final request = Verificar2faRequest(
       ticketTemporal: _ticketTemporal2fa!,
       codigoOtp: codigoOtp.trim(),
       forzarCierreSesion: forzarCierre,
+      metodo2fa: metodoActual,
     );
 
     final response = await _authService.verificar2fa(request);
@@ -146,11 +157,13 @@ class AuthProvider extends ChangeNotifier {
       _codigoOtpHint = null;
       _sesionActivaPrevia = false;
       _plataformaPrevia = null;
-      _metodo2fa = 'TOTP';
       _requiereConfigurarTotp = false;
       _totpOtpAuthUri = null;
       _totpSecretoManual = null;
-      _totpHabilitado = true;
+      if (metodoActual != 'EMAIL') {
+        _totpHabilitado = true;
+      }
+      _metodo2fa = 'TOTP';
       await cargarRolUsuario();
       notifyListeners();
       return true;
@@ -163,11 +176,23 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
-  Future<bool> reenviar2fa() async {
+  Future<bool> reenviar2fa({String? metodo2fa}) async {
     if (_ticketTemporal2fa == null) return false;
 
-    final request = Reenviar2faRequest(ticketTemporal: _ticketTemporal2fa!);
+    _isLoading = true;
+    _errorMessage = null;
+    notifyListeners();
+
+    final metodoSolicitado =
+        (metodo2fa ?? (_metodo2fa == 'EMAIL' ? 'EMAIL' : 'TOTP')).trim().toUpperCase();
+    final metodoFinal = metodoSolicitado == 'EMAIL' ? 'EMAIL' : 'TOTP';
+
+    final request = Reenviar2faRequest(
+      ticketTemporal: _ticketTemporal2fa!,
+      metodo2fa: metodoFinal,
+    );
     final response = await _authService.reenviar2fa(request);
+    _isLoading = false;
 
     if (response.isSuccess && response.datos != null) {
       final datos = response.datos!;
@@ -180,6 +205,11 @@ class AuthProvider extends ChangeNotifier {
       notifyListeners();
       return true;
     }
+
+    _errorMessage = response.mensaje.isNotEmpty
+        ? response.mensaje
+        : "No fue posible cambiar o renovar el código de verificación.";
+    notifyListeners();
     return false;
   }
 
@@ -252,6 +282,7 @@ class AuthProvider extends ChangeNotifier {
   Future<bool> actualizarPerfil(Map<String, dynamic> datos) async {
     _isLoading = true;
     _errorMessage = null;
+    final correoPrevio = (_correoUsuario ?? _perfil?.correo ?? '').trim();
     notifyListeners();
 
     final response = await _authService.actualizarMiPerfil(datos);
@@ -261,6 +292,12 @@ class AuthProvider extends ChangeNotifier {
       _perfil = response.datos;
       _correoUsuario = _perfil!.correo;
       await StorageService.guardarCorreo(_perfil!.correo);
+      if (correoPrevio.isNotEmpty) {
+        await StorageService.actualizarCorreoBiometricoSiCoincide(
+          correoAnterior: correoPrevio,
+          correoNuevo: _perfil!.correo,
+        );
+      }
       notifyListeners();
       return true;
     } else {
@@ -284,6 +321,13 @@ class AuthProvider extends ChangeNotifier {
     _isLoading = false;
 
     if (response.isSuccess) {
+      final correoActual = (_correoUsuario ?? _perfil?.correo ?? '').trim();
+      if (correoActual.isNotEmpty) {
+        await StorageService.actualizarSecretBiometricoSiCoincide(
+          correo: correoActual,
+          passwordNueva: passwordNueva,
+        );
+      }
       notifyListeners();
       return true;
     } else {
@@ -332,6 +376,10 @@ class AuthProvider extends ChangeNotifier {
     _isLoading = false;
 
     if (response.isSuccess) {
+      await StorageService.actualizarSecretBiometricoSiCoincide(
+        correo: correo,
+        passwordNueva: passwordNueva,
+      );
       notifyListeners();
       return true;
     } else {
@@ -352,6 +400,7 @@ class AuthProvider extends ChangeNotifier {
     _isLoading = false;
 
     if (response.isSuccess) {
+      await StorageService.desactivarBiometria();
       _isAuthenticated = false;
       _requiere2fa = false;
       _ticketTemporal2fa = null;

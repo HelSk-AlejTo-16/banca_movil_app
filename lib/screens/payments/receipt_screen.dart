@@ -93,6 +93,40 @@ class ReceiptScreen extends StatelessWidget {
                   ),
                 ),
               ),
+              if (esExitoso) ...[
+                const SizedBox(height: 12),
+                Center(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                    decoration: BoxDecoration(
+                      color: AppColors.success.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(
+                        color: AppColors.success.withValues(alpha: 0.35),
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.mark_email_read_outlined,
+                          size: 16,
+                          color: AppColors.incomeColorOf(context),
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          "Ticket digital enviado a tu correo registrado",
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.incomeColorOf(context),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
               const SizedBox(height: 28),
 
               // Tarjeta Ticket Detallada Glass

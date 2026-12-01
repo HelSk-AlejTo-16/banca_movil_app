@@ -149,7 +149,8 @@ class ApiClient {
 
       if (mensajeCrudo != null &&
           mensajeCrudo.isNotEmpty &&
-          !_pareceTrazaTecnica(mensajeCrudo)) {
+          (mensajeCrudo.toLowerCase().contains('gestopago') ||
+              !_pareceTrazaTecnica(mensajeCrudo))) {
         mensajeBackend = mensajeCrudo;
       }
 

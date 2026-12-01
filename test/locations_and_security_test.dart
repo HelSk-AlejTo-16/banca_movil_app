@@ -1,9 +1,11 @@
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:banca_movil_app/core/constants/mexico_locations.dart';
+import 'package:banca_movil_app/core/constants/salary_ranges.dart';
 import 'package:banca_movil_app/core/utils/input_security_validator.dart';
+import 'package:banca_movil_app/services/storage_service.dart';
 import 'package:dio/dio.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class _StubAdapter implements HttpClientAdapter {
@@ -66,6 +68,76 @@ void main() {
       expect(InputSecurityValidator.validarReferenciaServicio("1234' OR '1'='1"), isNotNull);
       expect(InputSecurityValidator.validarReferenciaServicio('<script>alert(1)</script>'), isNotNull);
       expect(InputSecurityValidator.validarReferenciaServicio('12'), isNotNull);
+    });
+
+    test('SingleSpaceInputFormatter evita espacios iniciales y espacios múltiples', () {
+      const formatter = SingleSpaceInputFormatter();
+
+      TextEditingValue aplicar(String prev, String next) =>
+          formatter.formatEditUpdate(
+            TextEditingValue(
+              text: prev,
+              selection: TextSelection.collapsed(offset: prev.length),
+            ),
+            TextEditingValue(
+              text: next,
+              selection: TextSelection.collapsed(offset: next.length),
+            ),
+          );
+
+      expect(aplicar('', '   Ana').text, 'Ana');
+      expect(aplicar('Juan', 'Juan ').text, 'Juan ');
+      expect(aplicar('Juan ', 'Juan  ').text, 'Juan ');
+      expect(aplicar('', 'Juan   Jesús').text, 'Juan Jesús');
+    });
+
+    test('DecimalAmountInputFormatter solo permite dígitos y hasta 2 decimales', () {
+      const formatter = DecimalAmountInputFormatter();
+
+      TextEditingValue aplicar(String prev, String next) =>
+          formatter.formatEditUpdate(
+            TextEditingValue(text: prev),
+            TextEditingValue(text: next),
+          );
+
+      expect(aplicar('150', '150.50').text, '150.50');
+      expect(aplicar('150.', '150..').text, '150.');
+      expect(aplicar('150.55', '150.555').text, '150.55');
+      expect(aplicar('', '.').text, '');
+      expect(aplicar('12', '12a').text, '12');
+    });
+
+    test('validarSoloLetras exige entre 3 y 50 caracteres y un espacio simple entre palabras', () {
+      expect(InputSecurityValidator.validarSoloLetras('Ana', 'nombre'), isNull);
+      expect(InputSecurityValidator.validarSoloLetras('Juan Jesús', 'nombre'), isNull);
+      expect(
+        InputSecurityValidator.validarSoloLetras('María de los Ángeles', 'nombre'),
+        isNull,
+      );
+      expect(
+        InputSecurityValidator.validarSoloLetras('', 'segundo nombre', obligatorio: false),
+        isNull,
+      );
+      expect(InputSecurityValidator.validarSoloLetras('Al', 'nombre'), isNotNull);
+      expect(InputSecurityValidator.validarSoloLetras('A' * 51, 'nombre'), isNotNull);
+      expect(InputSecurityValidator.validarSoloLetras('Juan   Jesús', 'nombre'), isNotNull);
+      expect(InputSecurityValidator.validarSoloLetras('Juan123', 'nombre'), isNotNull);
+      expect(InputSecurityValidator.validarSoloLetras('Juan@', 'nombre'), isNotNull);
+    });
+  });
+
+  group('RangosSalario', () {
+    test('mapea montos y devuelve etiquetas legibles por rango', () {
+      expect(RangosSalario.resolverValorParaMonto(3500), 4000.0);
+      expect(RangosSalario.resolverValorParaMonto(5000), 7500.0);
+      expect(RangosSalario.resolverValorParaMonto(15000), 12500.0);
+      expect(RangosSalario.resolverValorParaMonto(25000), 20000.0);
+      expect(RangosSalario.resolverValorParaMonto(150000), 120000.0);
+      expect(RangosSalario.resolverValorParaMonto(0), isNull);
+
+      expect(RangosSalario.etiquetaDeMonto(3500), 'Menos de \$5,000 MXN');
+      expect(RangosSalario.etiquetaDeMonto(150000), 'Más de \$100,000 MXN');
+      expect(RangosSalario.etiquetaDeMonto(0), 'No especificado');
     });
   });
 
@@ -177,6 +249,56 @@ void main() {
       expect(res.municipio, 'Madrid');
       expect(res.municipios, containsAll(['Alcobendas', 'Madrid']));
       expect(res.colonias, ['Madrid']);
+    });
+  });
+
+  group('StorageService biometría', () {
+    test('guarda, actualiza, conserva tras cerrar sesión y elimina al desactivar', () async {
+      await StorageService.desactivarBiometria();
+      expect(await StorageService.esBiometriaHabilitada(), isFalse);
+      expect(await StorageService.obtenerCredencialesBiometricas(), isNull);
+
+      await StorageService.guardarConfiguracionBiometrica(
+        correo: 'Usuario@Banco.com ',
+        password: 'MiPassword#1',
+      );
+      expect(await StorageService.esBiometriaHabilitada(), isTrue);
+      final creds1 = await StorageService.obtenerCredencialesBiometricas();
+      expect(creds1?.correo, 'usuario@banco.com');
+      expect(creds1?.password, 'MiPassword#1');
+
+      await StorageService.actualizarSecretBiometricoSiCoincide(
+        correo: 'usuario@banco.com',
+        passwordNueva: 'NuevaPass#2',
+      );
+      final creds2 = await StorageService.obtenerCredencialesBiometricas();
+      expect(creds2?.password, 'NuevaPass#2');
+
+      await StorageService.actualizarCorreoBiometricoSiCoincide(
+        correoAnterior: 'usuario@banco.com',
+        correoNuevo: 'nuevo@banco.com',
+      );
+      final creds3 = await StorageService.obtenerCredencialesBiometricas();
+      expect(creds3?.correo, 'nuevo@banco.com');
+
+      await StorageService.limpiarSesion();
+      expect(await StorageService.esBiometriaHabilitada(), isTrue);
+      expect(await StorageService.obtenerCredencialesBiometricas(), isNotNull);
+
+      await StorageService.desactivarBiometria();
+      expect(await StorageService.esBiometriaHabilitada(), isFalse);
+      expect(await StorageService.obtenerCredencialesBiometricas(), isNull);
+    });
+
+    test('guarda y conserva el método 2FA preferido entre sesiones', () async {
+      await StorageService.guardarMetodo2faPreferido('EMAIL');
+      expect(await StorageService.obtenerMetodo2faPreferido(), 'EMAIL');
+
+      await StorageService.limpiarSesion();
+      expect(await StorageService.obtenerMetodo2faPreferido(), 'EMAIL');
+
+      await StorageService.guardarMetodo2faPreferido('TOTP');
+      expect(await StorageService.obtenerMetodo2faPreferido(), 'TOTP');
     });
   });
 }

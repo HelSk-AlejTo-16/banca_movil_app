@@ -250,6 +250,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                     if (!_codigoEnviado)
                       Form(
                         key: _correoFormKey,
+                        autovalidateMode: AutovalidateMode.onUserInteraction,
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
@@ -288,6 +289,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                     else
                       Form(
                         key: _resetFormKey,
+                        autovalidateMode: AutovalidateMode.onUserInteraction,
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [

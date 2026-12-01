@@ -6,6 +6,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/widgets/glass_widgets.dart';
 import '../../providers/auth_provider.dart';
+import '../../services/storage_service.dart';
 import 'session_conflict_dialog.dart';
 
 class TwoFactorScreen extends StatefulWidget {
@@ -142,24 +143,35 @@ class _TwoFactorScreenState extends State<TwoFactorScreen> {
     }
   }
 
-  Future<void> _renovarTicket() async {
+  Future<void> _renovarTicket({String? metodoOverride}) async {
     final auth = context.read<AuthProvider>();
-    final ok = await auth.reenviar2fa();
+    final metodo = metodoOverride ?? (auth.metodo2fa == 'EMAIL' ? 'EMAIL' : 'TOTP');
+    final ok = await auth.reenviar2fa(metodo2fa: metodo);
     if (!mounted) return;
     if (ok) {
+      for (final c in _controllers) {
+        c.clear();
+      }
+      await StorageService.guardarMetodo2faPreferido(metodo);
+      if (!mounted) return;
       _iniciarTemporizador();
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
+        SnackBar(
           backgroundColor: AppColors.success,
-          content: Text("Sesión de verificación renovada por 5 minutos."),
+          content: Text(
+            metodo == 'EMAIL'
+                ? "Enviamos un código de 6 dígitos a tu correo electrónico."
+                : "Sesión de verificación renovada por 5 minutos.",
+          ),
         ),
       );
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
+        SnackBar(
           backgroundColor: AppColors.danger,
           content: Text(
-            "No fue posible renovar la verificación. Inicia sesión nuevamente.",
+            auth.errorMessage ??
+                "No fue posible renovar la verificación. Inicia sesión nuevamente.",
           ),
         ),
       );
@@ -169,9 +181,12 @@ class _TwoFactorScreenState extends State<TwoFactorScreen> {
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
-    final esSetup = auth.requiereConfigurarTotp &&
+    final esEmail = auth.metodo2fa == 'EMAIL';
+    final esSetup = !esEmail &&
+        auth.requiereConfigurarTotp &&
         auth.totpOtpAuthUri != null &&
         auth.totpOtpAuthUri!.isNotEmpty;
+    final metodoActualSegment = esEmail ? 'EMAIL' : 'TOTP';
     final isDark = AppColors.isDark(context);
     final accent = AppColors.accentOf(context);
     final textPrimary = AppColors.textPrimaryOf(context);
@@ -181,7 +196,13 @@ class _TwoFactorScreenState extends State<TwoFactorScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(esSetup ? "Vincular Autenticador" : "Verificación 2FA"),
+        title: Text(
+          esEmail
+              ? "Verificación por Correo"
+              : esSetup
+                  ? "Vincular Autenticador"
+                  : "Verificación 2FA",
+        ),
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
           onPressed: () => Navigator.of(context).pop(),
@@ -207,18 +228,22 @@ class _TwoFactorScreenState extends State<TwoFactorScreen> {
                         shape: BoxShape.circle,
                       ),
                       child: Icon(
-                        esSetup
-                            ? Icons.qr_code_2_rounded
-                            : Icons.phonelink_lock_rounded,
+                        esEmail
+                            ? Icons.mark_email_read_rounded
+                            : esSetup
+                                ? Icons.qr_code_2_rounded
+                                : Icons.phonelink_lock_rounded,
                         color: accent,
                         size: 46,
                       ),
                     ),
                     const SizedBox(height: 16),
                     Text(
-                      esSetup
-                          ? "Vincula tu App de Autenticación"
-                          : "App de Autenticación",
+                      esEmail
+                          ? "Código por Correo Electrónico"
+                          : esSetup
+                              ? "Vincula tu App de Autenticación"
+                              : "App de Autenticación",
                       style: TextStyle(
                         fontSize: 22,
                         fontWeight: FontWeight.bold,
@@ -228,9 +253,11 @@ class _TwoFactorScreenState extends State<TwoFactorScreen> {
                     ),
                     const SizedBox(height: 8),
                     Text(
-                      esSetup
-                          ? "Escanea el QR con Google Authenticator, Microsoft Authenticator o Authy para ${auth.correoUsuario ?? 'tu cuenta'}, e ingresa el código de 6 dígitos."
-                          : "Abre tu app de autenticación e ingresa el código de 6 dígitos vigente para ${auth.correoUsuario ?? 'tu cuenta'}.",
+                      esEmail
+                          ? "Ingresa el código de 6 dígitos que enviamos a ${auth.correoUsuario ?? 'tu correo electrónico'}."
+                          : esSetup
+                              ? "Escanea el QR con Google Authenticator, Microsoft Authenticator o Authy para ${auth.correoUsuario ?? 'tu cuenta'}, e ingresa el código de 6 dígitos."
+                              : "Abre tu app de autenticación e ingresa el código de 6 dígitos vigente para ${auth.correoUsuario ?? 'tu cuenta'}.",
                       style: TextStyle(
                         fontSize: 13.5,
                         color: textSecondary,
@@ -238,9 +265,68 @@ class _TwoFactorScreenState extends State<TwoFactorScreen> {
                       ),
                       textAlign: TextAlign.center,
                     ),
+                    const SizedBox(height: 16),
+                    SizedBox(
+                      width: double.infinity,
+                      child: SegmentedButton<String>(
+                        segments: const [
+                          ButtonSegment<String>(
+                            value: 'TOTP',
+                            icon: Icon(Icons.phonelink_lock_rounded, size: 17),
+                            label: Text("App Autenticadora"),
+                          ),
+                          ButtonSegment<String>(
+                            value: 'EMAIL',
+                            icon: Icon(Icons.mark_email_read_outlined, size: 17),
+                            label: Text("Código por Correo"),
+                          ),
+                        ],
+                        selected: {metodoActualSegment},
+                        onSelectionChanged: auth.isLoading
+                            ? null
+                            : (sel) {
+                                final nuevo = sel.first;
+                                if (nuevo != metodoActualSegment) {
+                                  _renovarTicket(metodoOverride: nuevo);
+                                }
+                              },
+                      ),
+                    ),
                     const SizedBox(height: 18),
 
-                    if (esSetup) ...[
+                    if (esEmail) ...[
+                      Container(
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: AppColors.info.withValues(alpha: 0.10),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(
+                            color: AppColors.info.withValues(alpha: 0.30),
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(
+                              Icons.info_outline_rounded,
+                              color: AppColors.info,
+                              size: 20,
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                "Revisa tu bandeja de entrada o carpeta de spam. El código vence en 5 minutos.",
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  color: textPrimary,
+                                  height: 1.35,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 18),
+                    ] else if (esSetup) ...[
                       Container(
                         padding: const EdgeInsets.all(14),
                         decoration: BoxDecoration(
@@ -500,9 +586,11 @@ class _TwoFactorScreenState extends State<TwoFactorScreen> {
                     const SizedBox(height: 10),
 
                     TextButton(
-                      onPressed: auth.isLoading ? null : _renovarTicket,
+                      onPressed: auth.isLoading ? null : () => _renovarTicket(),
                       child: Text(
-                        "Renovar tiempo de verificación",
+                        esEmail
+                            ? "Reenviar código al correo"
+                            : "Renovar tiempo de verificación",
                         style: TextStyle(
                           color: _segundosRestantesTicket < 60
                               ? accent

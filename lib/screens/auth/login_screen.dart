@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -7,6 +8,8 @@ import '../../core/constants/app_colors.dart';
 import '../../core/utils/input_security_validator.dart';
 import '../../core/widgets/glass_widgets.dart';
 import '../../providers/auth_provider.dart';
+import '../../services/biometric_service.dart';
+import '../../services/storage_service.dart';
 import 'forgot_password_screen.dart';
 import 'register_screen.dart';
 import 'two_factor_screen.dart';
@@ -27,6 +30,122 @@ class _LoginScreenState extends State<LoginScreen> {
   int _intentosFallidosLocales = 0;
   int _segundosEsperaLocal = 0;
   Timer? _cooldownTimer;
+  bool _biometriaLista = false;
+  String? _correoBiometrico;
+  String _etiquetaBiometria = "Rostro / Biometría";
+  bool _autenticandoBiometria = false;
+  bool _sesionGuardadaLista = false;
+  String _metodo2faSeleccionado = 'TOTP';
+
+  @override
+  void initState() {
+    super.initState();
+    _cargarEstadoBiometria();
+  }
+
+  Future<void> _cargarEstadoBiometria() async {
+    final metodoGuardado = await StorageService.obtenerMetodo2faPreferido();
+    if (kIsWeb) {
+      if (mounted) {
+        setState(() => _metodo2faSeleccionado = metodoGuardado);
+      }
+      return;
+    }
+    final disponible = await BiometricService.estaDisponibleEnDispositivo();
+    final activa = await StorageService.esBiometriaHabilitada();
+    final creds = activa ? await StorageService.obtenerCredencialesBiometricas() : null;
+    final token = await StorageService.obtenerToken();
+    final correoToken = await StorageService.obtenerCorreo();
+    final etiqueta = disponible
+        ? await BiometricService.obtenerEtiquetaBiometria()
+        : "Rostro / Biometría";
+
+    if (!mounted) return;
+    setState(() {
+      _metodo2faSeleccionado = metodoGuardado;
+      _biometriaLista = disponible && activa && creds != null;
+      _correoBiometrico = creds?.correo;
+      _etiquetaBiometria = etiqueta;
+      _sesionGuardadaLista = token != null &&
+          token.isNotEmpty &&
+          creds != null &&
+          (correoToken ?? '').trim().toLowerCase() == creds.correo.toLowerCase();
+      if (_biometriaLista && _correoController.text.trim().isEmpty && creds != null) {
+        _correoController.text = creds.correo;
+      }
+    });
+  }
+
+  Future<void> _ingresarConBiometria() async {
+    if (_autenticandoBiometria || _segundosEsperaLocal > 0) return;
+    setState(() => _autenticandoBiometria = true);
+
+    final bio = await BiometricService.autenticar(
+      motivo: "Usa tu $_etiquetaBiometria para ingresar a Banca Digital",
+    );
+    if (!mounted) return;
+
+    if (!bio.autenticado) {
+      setState(() => _autenticandoBiometria = false);
+      if (bio.mensajeError != null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: AppColors.danger,
+            content: Text(bio.mensajeError!),
+          ),
+        );
+      }
+      return;
+    }
+
+    final auth = context.read<AuthProvider>();
+    if (_sesionGuardadaLista &&
+        auth.isAuthenticated &&
+        (auth.correoUsuario ?? '').trim().toLowerCase() ==
+            (_correoBiometrico ?? '').trim().toLowerCase()) {
+      setState(() => _autenticandoBiometria = false);
+      Navigator.of(context).pushReplacementNamed(auth.esAdmin ? '/admin' : '/dashboard');
+      return;
+    }
+
+    final creds = await StorageService.obtenerCredencialesBiometricas();
+    if (!mounted) return;
+    if (creds == null) {
+      setState(() {
+        _autenticandoBiometria = false;
+        _biometriaLista = false;
+      });
+      return;
+    }
+
+    _correoController.text = creds.correo;
+    final exito = await auth.iniciarSesion(
+      creds.correo,
+      creds.password,
+      plataforma: ApiConstants.plataformaDetectada,
+      metodo2fa: _metodo2faSeleccionado,
+    );
+    if (!mounted) return;
+    setState(() => _autenticandoBiometria = false);
+
+    if (exito) {
+      _intentosFallidosLocales = 0;
+      if (auth.requiere2fa) {
+        Navigator.of(context).push(
+          MaterialPageRoute(builder: (_) => const TwoFactorScreen()),
+        );
+      } else {
+        Navigator.of(context).pushReplacementNamed(auth.esAdmin ? '/admin' : '/dashboard');
+      }
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: AppColors.danger,
+          content: Text(auth.errorMessage ?? "Error al iniciar sesión con $_etiquetaBiometria."),
+        ),
+      );
+    }
+  }
 
   @override
   void dispose() {
@@ -64,6 +183,7 @@ class _LoginScreenState extends State<LoginScreen> {
       correoLimpio,
       _passwordController.text,
       plataforma: ApiConstants.plataformaDetectada,
+      metodo2fa: _metodo2faSeleccionado,
     );
 
     if (!mounted) return;
@@ -152,6 +272,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 28),
                     child: Form(
                       key: _formKey,
+                      autovalidateMode: AutovalidateMode.onUserInteraction,
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
@@ -265,6 +386,38 @@ class _LoginScreenState extends State<LoginScreen> {
                               ),
                             ),
                           ),
+                          const SizedBox(height: 14),
+                          Text(
+                            "Segundo paso de verificación",
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                              color: textSecondary,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          SegmentedButton<String>(
+                            segments: const [
+                              ButtonSegment<String>(
+                                value: 'TOTP',
+                                icon: Icon(Icons.phonelink_lock_rounded, size: 17),
+                                label: Text("App Autenticadora"),
+                              ),
+                              ButtonSegment<String>(
+                                value: 'EMAIL',
+                                icon: Icon(Icons.mark_email_read_outlined, size: 17),
+                                label: Text("Correo"),
+                              ),
+                            ],
+                            selected: {_metodo2faSeleccionado},
+                            onSelectionChanged: (auth.isLoading || _autenticandoBiometria)
+                                ? null
+                                : (sel) {
+                                    final elegido = sel.first;
+                                    setState(() => _metodo2faSeleccionado = elegido);
+                                    StorageService.guardarMetodo2faPreferido(elegido);
+                                  },
+                          ),
                           const SizedBox(height: 18),
 
                           // Botón de Inicio
@@ -285,6 +438,22 @@ class _LoginScreenState extends State<LoginScreen> {
                                         : "Iniciar Sesión",
                                   ),
                           ),
+                          if (!kIsWeb && _biometriaLista) ...[
+                            const SizedBox(height: 12),
+                            OutlinedButton.icon(
+                              onPressed: (auth.isLoading ||
+                                      _autenticandoBiometria ||
+                                      _segundosEsperaLocal > 0)
+                                  ? null
+                                  : _ingresarConBiometria,
+                              icon: const Icon(Icons.face_rounded),
+                              label: Text(
+                                _autenticandoBiometria
+                                    ? "Verificando $_etiquetaBiometria..."
+                                    : "Ingresar con $_etiquetaBiometria",
+                              ),
+                            ),
+                          ],
                           const SizedBox(height: 20),
 
                           // Separador y Creación de Cuenta Nueva

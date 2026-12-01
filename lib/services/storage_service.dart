@@ -16,6 +16,10 @@ class StorageService {
   static const String _keyOcultarSaldo = "app_ocultar_saldo";
   static const String _keyNotificaciones = "app_notifications_json";
   static const String _keyHistorialErrores = "app_error_history_json";
+  static const String _keyBiometricEnabled = "auth_biometric_enabled";
+  static const String _keyBiometricEmail = "auth_biometric_email";
+  static const String _keyBiometricSecret = "auth_biometric_secret";
+  static const String _keyMetodo2faPreferido = "auth_metodo_2fa_preferido";
 
   static Future<void> _write(String key, String value) async {
     _fallbackMemory[key] = value;
@@ -105,6 +109,74 @@ class StorageService {
 
   static Future<String?> obtenerHistorialErroresJson() async {
     return await _read(_keyHistorialErrores);
+  }
+
+  static Future<void> guardarConfiguracionBiometrica({
+    required String correo,
+    required String password,
+  }) async {
+    await _write(_keyBiometricEnabled, 'true');
+    await _write(_keyBiometricEmail, correo.trim().toLowerCase());
+    await _write(_keyBiometricSecret, password);
+  }
+
+  static Future<bool> esBiometriaHabilitada() async {
+    final val = await _read(_keyBiometricEnabled);
+    return val == 'true';
+  }
+
+  static Future<({String correo, String password})?> obtenerCredencialesBiometricas() async {
+    final habilitada = await esBiometriaHabilitada();
+    if (!habilitada) return null;
+    final correo = (await _read(_keyBiometricEmail))?.trim() ?? '';
+    final password = (await _read(_keyBiometricSecret)) ?? '';
+    if (correo.isEmpty || password.isEmpty) return null;
+    return (correo: correo, password: password);
+  }
+
+  static Future<void> actualizarSecretBiometricoSiCoincide({
+    required String correo,
+    required String passwordNueva,
+  }) async {
+    final creds = await obtenerCredencialesBiometricas();
+    if (creds == null) return;
+    if (creds.correo.toLowerCase() == correo.trim().toLowerCase()) {
+      await _write(_keyBiometricSecret, passwordNueva);
+    }
+  }
+
+  static Future<void> actualizarCorreoBiometricoSiCoincide({
+    required String correoAnterior,
+    required String correoNuevo,
+  }) async {
+    final creds = await obtenerCredencialesBiometricas();
+    if (creds == null) return;
+    if (creds.correo.toLowerCase() == correoAnterior.trim().toLowerCase()) {
+      await _write(_keyBiometricEmail, correoNuevo.trim().toLowerCase());
+    }
+  }
+
+  static Future<void> desactivarBiometria() async {
+    _fallbackMemory.remove(_keyBiometricEnabled);
+    _fallbackMemory.remove(_keyBiometricEmail);
+    _fallbackMemory.remove(_keyBiometricSecret);
+    try {
+      await _storage.delete(key: _keyBiometricEnabled);
+      await _storage.delete(key: _keyBiometricEmail);
+      await _storage.delete(key: _keyBiometricSecret);
+    } catch (_) {
+      // Ignorar fallos de backend de almacenamiento al desactivar biometría
+    }
+  }
+
+  static Future<void> guardarMetodo2faPreferido(String metodo) async {
+    final normalizado = metodo.trim().toUpperCase() == 'EMAIL' ? 'EMAIL' : 'TOTP';
+    await _write(_keyMetodo2faPreferido, normalizado);
+  }
+
+  static Future<String> obtenerMetodo2faPreferido() async {
+    final val = (await _read(_keyMetodo2faPreferido))?.trim().toUpperCase();
+    return val == 'EMAIL' ? 'EMAIL' : 'TOTP';
   }
 
   static Future<void> limpiarSesion() async {

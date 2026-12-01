@@ -230,6 +230,7 @@ class _AdminUserDetailScreenState extends State<AdminUserDetailScreen> {
         title: const Text("Abonar Saldo a Cuenta"),
         content: Form(
           key: formKey,
+          autovalidateMode: AutovalidateMode.onUserInteraction,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,

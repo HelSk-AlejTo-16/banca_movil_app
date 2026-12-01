@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -7,8 +8,11 @@ import '../../core/utils/input_security_validator.dart';
 import '../../core/widgets/glass_widgets.dart';
 import '../../models/product_model.dart';
 import '../../providers/account_provider.dart';
+import '../../providers/auth_provider.dart';
 import '../../providers/notification_provider.dart';
 import '../../providers/payment_provider.dart';
+import '../../services/biometric_service.dart';
+import '../../services/storage_service.dart';
 import 'network_recovery_dialog.dart';
 import 'receipt_screen.dart';
 
@@ -65,6 +69,7 @@ class _RechargeScreenState extends State<RechargeScreen> {
         ),
         content: Form(
           key: formKey,
+          autovalidateMode: AutovalidateMode.onUserInteraction,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -141,7 +146,7 @@ class _RechargeScreenState extends State<RechargeScreen> {
     );
   }
 
-  void _abrirModalConfirmacionConPin() {
+  Future<void> _abrirModalConfirmacionConPin() async {
     if (!_formKey.currentState!.validate()) return;
 
     final account = context.read<AccountProvider>();
@@ -176,6 +181,19 @@ class _RechargeScreenState extends State<RechargeScreen> {
       );
       return;
     }
+
+    final auth = context.read<AuthProvider>();
+    final correoActual = (auth.correoUsuario ?? auth.perfil?.correo ?? '').trim().toLowerCase();
+    bool biometriaDisponibleParaUsuario = false;
+    String etiquetaBiometria = "Rostro / Biometría";
+    if (!kIsWeb && await BiometricService.estaDisponibleEnDispositivo()) {
+      final creds = await StorageService.obtenerCredencialesBiometricas();
+      if (creds != null && creds.correo.trim().toLowerCase() == correoActual) {
+        biometriaDisponibleParaUsuario = true;
+        etiquetaBiometria = await BiometricService.obtenerEtiquetaBiometria();
+      }
+    }
+    if (!mounted) return;
 
     final pinController = TextEditingController();
     bool obscurePin = true;
@@ -248,6 +266,48 @@ class _RechargeScreenState extends State<RechargeScreen> {
                     ),
                   ),
                   const SizedBox(height: 20),
+                  if (biometriaDisponibleParaUsuario) ...[
+                    OutlinedButton.icon(
+                      onPressed: () async {
+                        final res = await BiometricService.autenticar(
+                          motivo: "Confirma tu $etiquetaBiometria para autorizar la recarga",
+                        );
+                        if (!ctx.mounted) return;
+                        if (res.autenticado) {
+                          final creds = await StorageService.obtenerCredencialesBiometricas();
+                          if (!ctx.mounted) return;
+                          if (creds != null) {
+                            Navigator.of(ctx).pop();
+                            _procesarRecarga(creds.password, monto);
+                          }
+                        } else if (res.mensajeError != null) {
+                          ScaffoldMessenger.of(ctx).showSnackBar(
+                            SnackBar(
+                              backgroundColor: AppColors.danger,
+                              content: Text(res.mensajeError!),
+                            ),
+                          );
+                        }
+                      },
+                      icon: const Icon(Icons.face_rounded),
+                      label: Text("Autorizar con $etiquetaBiometria"),
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Expanded(child: Divider(color: AppColors.borderOf(ctx))),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                          child: Text(
+                            "o usa tu contraseña bancaria",
+                            style: TextStyle(fontSize: 12, color: AppColors.textSecondaryOf(ctx)),
+                          ),
+                        ),
+                        Expanded(child: Divider(color: AppColors.borderOf(ctx))),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                  ],
                   TextField(
                     controller: pinController,
                     obscureText: obscurePin,
@@ -341,10 +401,44 @@ class _RechargeScreenState extends State<RechargeScreen> {
           etiquetaOperacion: "tu recarga ${widget.producto.servicio}",
         );
       } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            backgroundColor: AppColors.danger,
-            content: Text(payment.errorMessage ?? "No se pudo realizar la recarga."),
+        await account.cargarCuentas();
+        if (!mounted) return;
+        final mensajeError = payment.errorMessage ?? "No se pudo realizar la recarga.";
+        final esErrorGestoPago = mensajeError.toLowerCase().contains('gestopago');
+        notif.agregarNotificacion(
+          titulo: esErrorGestoPago
+              ? "Error de GestoPago (${widget.producto.servicio})"
+              : "Recarga no completada (${widget.producto.servicio})",
+          mensaje: mensajeError,
+          tipo: 'warning',
+        );
+        await showDialog<void>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+            title: Row(
+              children: [
+                const Icon(Icons.error_outline_rounded, color: AppColors.danger),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    esErrorGestoPago
+                        ? "Error de GestoPago"
+                        : "No se pudo completar la recarga",
+                  ),
+                ),
+              ],
+            ),
+            content: Text(
+              mensajeError,
+              style: const TextStyle(fontSize: 13, height: 1.45),
+            ),
+            actions: [
+              ElevatedButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text("Entendido"),
+              ),
+            ],
           ),
         );
       }
@@ -369,6 +463,7 @@ class _RechargeScreenState extends State<RechargeScreen> {
         padding: const EdgeInsets.all(22.0),
         child: Form(
           key: _formKey,
+          autovalidateMode: AutovalidateMode.onUserInteraction,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
